@@ -1,0 +1,11 @@
+---
+paths:
+  - "src/percolate/eval/**"
+  - "tests/**/test_eval*.py"
+---
+- Ground truth comes from pooling (§16 of the context doc): union of push and pull candidates plus the extra sources, then judged. It never feeds back into the pipeline.
+- Tune thresholds (tau) on the dev monitor split only. Report results on the held-out split.
+- Report source delay and pipeline latency apart, with p50 and p95. Use simulated time.
+- Count every billable operation on both paths (embeddings, ANN lookups, cross-encoder pairs, judge calls, searches). Report cache hits separately.
+- Every chart or table states the dataset, monitor count, interval and run id.
+- Run the eval-auditor subagent before a number goes into a chart or the README.

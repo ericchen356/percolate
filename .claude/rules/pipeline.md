@@ -1,0 +1,12 @@
+---
+paths:
+  - "src/percolate/push/**"
+  - "src/percolate/pull/**"
+  - "src/percolate/stream/**"
+  - "src/percolate/monitors/**"
+---
+- Time comes from the Clock passed in. Never read wall-clock time here.
+- Each stage takes and returns the types in src/percolate/types.py. Each stage has a CLI entry point and works inside the asyncio pipeline.
+- Each decision (match, drop, threshold result, dedup merge, judge verdict, alert) writes one ledger event with event_id / story_id / monitor_id keys.
+- Delivery is at-least-once. Idempotency comes from the IDs in src/percolate/ids.py, not from in-memory sets.
+- Batch embedding and cross-encoder calls. Batch sizes live in configs/default.yaml.
