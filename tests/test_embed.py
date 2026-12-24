@@ -59,7 +59,7 @@ def test_importing_the_pipeline_does_not_load_torch():
 
 @pytest.mark.parametrize(("cached", "status"), [(True, "ok"), (False, "warn")])
 def test_doctor_reports_whether_the_model_is_cached(monkeypatch, cached, status):
-    monkeypatch.setattr(embed, "is_cached", lambda config: cached)
+    monkeypatch.setattr(embed, "is_cached", lambda model, revision: cached)
     [found] = [f for f in doctor.diagnose() if "e5-small" in f.text]
     assert found.status == status
 

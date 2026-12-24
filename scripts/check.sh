@@ -15,9 +15,13 @@ step "ruff check"          uv run --quiet ruff check src tests
 step "pyright"             uv run --quiet pyright src
 only=()
 [ "${1:-}" = "--fast" ] && only=(-m "not slow and not live")
-# The fixture replays take as long as all other tests together, so they get their own step.
-step "pytest"              uv run --quiet pytest -q --ignore=tests/test_fixture.py ${only[@]+"${only[@]}"}
-step "pytest (fixture)"    uv run --quiet pytest -q tests/test_fixture.py ${only[@]+"${only[@]}"}
+# The slowest files get their own steps. The first one runs every file the others do not name.
+fixture=(tests/test_fixture.py)
+tools=(tests/test_tooling.py tests/test_levers.py tests/test_judge.py tests/test_judge_check.py)
+rest=(); for f in "${fixture[@]}" "${tools[@]}"; do rest+=("--ignore=$f"); done
+step "pytest"              uv run --quiet pytest -q "${rest[@]}" ${only[@]+"${only[@]}"}
+step "pytest (tools)"      uv run --quiet pytest -q "${tools[@]}" ${only[@]+"${only[@]}"}
+step "pytest (fixture)"    uv run --quiet pytest -q "${fixture[@]}" ${only[@]+"${only[@]}"}
 
 fail=0
 for i in "${!names[@]}"; do

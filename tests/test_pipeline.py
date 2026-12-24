@@ -336,8 +336,8 @@ def test_bad_input_is_rejected():
         replay(monitors=[ACME, ACME])
     with pytest.raises(ValueError, match="positive: acme-funding"):
         replay(monitors=[ACME.model_copy(update={"schedule": timedelta(0)})])
-    with pytest.raises(NotImplementedError, match="reranker"):
-        replay(components={"reranker": "real"})
+    with pytest.raises(NotImplementedError, match="story_clusterer"):
+        replay(components={"story_clusterer": "real"})
 
 
 def test_operations_are_counted_once_per_unit_of_work():

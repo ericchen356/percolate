@@ -46,14 +46,16 @@ class E5Embedder:
     def load(self) -> None:
         """Load the model now, so that the first measured call does not include it."""
         config = self._config
-        self._model = _load(config.model, config.revision, config.device, is_cached(config))
+        self._model = _load(
+            config.model, config.revision, config.device, is_cached(config.model, config.revision)
+        )
 
 
-def is_cached(config: Embed) -> bool:
+def is_cached(model: str, revision: str) -> bool:
     """True if the pinned model is on this machine, so loading it needs no network."""
     from huggingface_hub import try_to_load_from_cache
 
-    weights = try_to_load_from_cache(config.model, "model.safetensors", revision=config.revision)
+    weights = try_to_load_from_cache(model, "model.safetensors", revision=revision)
     return isinstance(weights, str)
 
 

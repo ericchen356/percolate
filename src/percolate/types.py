@@ -228,6 +228,11 @@ class Reranker(Protocol):
 
 
 class Calibrator(Protocol):
+    @property
+    def fit_hash(self) -> str | None:
+        """Names the fitted curve, so that runs with different curves can be told apart."""
+        ...
+
     def predict(self, scores: Sequence[float]) -> list[float]: ...
 
 

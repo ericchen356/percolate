@@ -129,6 +129,8 @@ class FakeReranker:
 
 
 class FakeCalibrator:
+    fit_hash: str | None = None
+
     def predict(self, scores: Sequence[float]) -> list[float]:
         return [min(max(s, 0.0), 1.0) for s in scores]
 

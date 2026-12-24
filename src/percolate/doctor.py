@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 from percolate.config import ROOT, load_config
 from percolate.judge.cache import api_key
-from percolate.push import embed
+from percolate.push import calibrate, embed
 from percolate.stream.replay import load_monitors, load_pages
 
 
@@ -37,13 +37,20 @@ def diagnose() -> list[Finding]:
         "ANTHROPIC_API_KEY is not set (needed once the judge is real)",
         needed=real_judge,
     )
-    model = config.embed.model
-    add(
-        embed.is_cached(config.embed),
-        f"{model} is cached",
-        f"{model} is not cached; the first run downloads it",
-        needed=False,
-    )
+    for stage in (config.embed, config.rerank):
+        add(
+            embed.is_cached(stage.model, stage.revision),
+            f"{stage.model} is cached",
+            f"{stage.model} is not cached; the first run downloads it",
+            needed=False,
+        )
+    if kinds["calibrator"] == "real":
+        try:
+            fitted = calibrate.load(ROOT / config.rerank.calibration, config)
+            text = f"calibration fitted on {fitted.fitted_on.get('pairs')} pairs"
+            findings.append(Finding("ok", text))
+        except ValueError as error:
+            findings.append(Finding("fail", str(error)))
     tiny = ROOT / config.paths.fixtures / "tiny"
     try:
         pages, monitors = load_pages(tiny / "pages.jsonl"), load_monitors(tiny / "monitors.jsonl")

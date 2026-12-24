@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import groupby
 from typing import Any, Literal, NamedTuple
@@ -19,8 +19,13 @@ from percolate.monitors import generate as generating
 from percolate.monitors.state import SqliteSentState
 from percolate.pull.cron import CronScheduler, PullSearcher
 from percolate.pull.doc_index import HybridDocIndex
+from percolate.push import calibrate
+from percolate.push.calibrate import IsotonicCalibrator
 from percolate.push.embed import E5Embedder
+from percolate.push.monitor_index import FlatMonitorIndex
 from percolate.push.pipeline import PushMatcher
+from percolate.push.rerank import CrossEncoderReranker
+from percolate.push.store import ResultStore, StoredEmbedder, StoredReranker
 from percolate.stream.diff import BlockDiffer
 from percolate.stream.ingest import IngestedEvent, Ingestor
 from percolate.types import (
@@ -34,7 +39,6 @@ from percolate.types import (
     Embedder,
     Judge,
     JudgeRequest,
-    Lap,
     Ledger,
     Monitor,
     MonitorIndex,
@@ -50,13 +54,7 @@ from percolate.types import (
 )
 
 ALL_PATHS: tuple[PathName, ...] = ("push", "pull", "pull_gated")
-BUILT = {
-    "differ",
-    "embedder",
-    "sent_state",
-    "doc_index",
-    "judge",
-}  # stages that have a real implementation
+NOT_BUILT = {"story_clusterer"}  # stages that have no real implementation yet
 
 
 @dataclass(frozen=True)
@@ -97,17 +95,30 @@ def build_components(
 ) -> Components:
     kinds = config.components
     real = {name for name, kind in kinds.model_dump().items() if kind == "real"}
-    if missing := sorted(real - BUILT):
+    if missing := sorted(real & NOT_BUILT):
         raise NotImplementedError(f"no real implementation yet for: {', '.join(missing)}")
     stories = config.stories
+    store = ResultStore(ROOT / config.paths.cache / "models.sqlite", stopwatch) if real else None
     return Components(
         differ=BlockDiffer(config.diff) if kinds.differ == "real" else fakes.FakeDiffer(),
         embedder=(
-            _embedder(config) if kinds.embedder == "real" else fakes.FakeEmbedder(config.embed.dim)
+            StoredEmbedder(_embedder(config), config.embed, store)
+            if kinds.embedder == "real" and store
+            else fakes.FakeEmbedder(config.embed.dim)
         ),
-        monitor_index=fakes.FakeMonitorIndex(),
-        reranker=fakes.FakeReranker(),
-        calibrator=fakes.FakeCalibrator(),
+        monitor_index=(
+            FlatMonitorIndex() if kinds.monitor_index == "real" else fakes.FakeMonitorIndex()
+        ),
+        reranker=(
+            StoredReranker(_reranker(config), config.rerank, store)
+            if kinds.reranker == "real" and store
+            else fakes.FakeReranker()
+        ),
+        calibrator=(
+            IsotonicCalibrator(calibrate.load(ROOT / config.rerank.calibration, config))
+            if kinds.calibrator == "real"
+            else fakes.FakeCalibrator()
+        ),
         story_clusterer=fakes.FakeStoryClusterer(
             stories.window_hours, stories.near_copy_similarity, stories.cluster_similarity
         ),
@@ -131,6 +142,13 @@ def _embedder(config: Config) -> Embedder:
     embedder = E5Embedder(config.embed)
     embedder.load()
     return embedder
+
+
+def _reranker(config: Config) -> Reranker:
+    reranker = CrossEncoderReranker(config.rerank)
+    if config.rerank.scorer == "cross_encoder":
+        reranker.load()
+    return reranker
 
 
 @dataclass(frozen=True)
@@ -171,6 +189,7 @@ def replay(
     with LiveStopwatch().measure() as wall:
         if warm_up:
             _fill_judge_cache(paths, pages, monitors, config, calls)
+        warmed = {"live": calls.live, "cached": calls.cached}
         for path in paths:
             sent, written = _replay_path(path, pages, monitors, config, calls)
             alerts += sent
@@ -184,6 +203,7 @@ def replay(
         "model_calls": {
             "live": calls.live,
             "cached": calls.cached,
+            "in_warm_up": warmed,
             "spent_usd": round(calls.spent_usd, 4),
         },
         "paths": {path: summarize(path, alerts, records) for path in paths},
@@ -305,23 +325,6 @@ def _replay_path(
     return alerts, log.records
 
 
-class _Remembering:
-    """An embedder that embeds each batch once. For the warm-up only: a replay must do, and
-    time, the work of every path."""
-
-    def __init__(self, embedder: Embedder, known: dict[tuple[str, tuple[str, ...]], Vectors]):
-        self._embedder = embedder
-        self._known = known
-
-    def embed(
-        self, texts: Sequence[str], kind: Literal["query", "passage"], lap: Lap | None = None
-    ) -> Vectors:
-        key = (kind, tuple(texts))
-        if key not in self._known:
-            self._known[key] = self._embedder.embed(texts, kind)
-        return self._known[key]
-
-
 def _fill_judge_cache(
     paths: Sequence[PathName],
     pages: Sequence[PageVersion],
@@ -337,17 +340,20 @@ def _fill_judge_cache(
     """
     by_id = {m.monitor_id: m for m in monitors}
     work = []
-    vectors: dict[tuple[str, tuple[str, ...]], Vectors] = {}
     for path in paths:
         parts = build_components(config, build_stopwatch(config), calls)
-        parts = replace(parts, embedder=_Remembering(parts.embedder, vectors))
         events: dict[str, IngestedEvent] = {}
         lanes: dict[tuple[str, str], list[tuple[Step, Candidate]]] = defaultdict(list)
         for step in _steps(path, pages, monitors, config, parts, events, ledger.MemoryLedger()):
             for candidate in step.candidates:
                 story_id = events[candidate.event_id].story.story_id
                 lanes[candidate.monitor_id, story_id].append((step, candidate))
-        work += [(path, parts.judge, events, lane) for lane in lanes.values()]
+        work += [
+            (ids.stable_bucket(f"{path} {key}", 2**32), path, parts.judge, events, lane)
+            for key, lane in lanes.items()
+        ]
+    # In a mixed order, or the first path would get the slow calls made while connections open.
+    work.sort(key=lambda item: item[0])
 
     def judge_lane(
         path: PathName,
@@ -366,7 +372,7 @@ def _fill_judge_cache(
 
     pool = ThreadPoolExecutor(config.judge.concurrency)
     try:
-        for done in [pool.submit(judge_lane, *item) for item in work]:
+        for done in [pool.submit(judge_lane, *item) for _, *item in work]:
             done.result()
     finally:
         # After an error, do not pay for the calls that have not started.
@@ -391,6 +397,7 @@ def _steps(
             at=start,
             config_hash=ids.config_hash(config.model_dump(mode="json")),
             judge_config_hash=parts.judge.config_hash,
+            calibration=parts.calibrator.fit_hash,
             components=config.components.model_dump(),
             window_start=start,
             window_end=end,
