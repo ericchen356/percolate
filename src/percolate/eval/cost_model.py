@@ -1,0 +1,42 @@
+"""Turns operation counts into dollars. Pricing happens after the run (D-007)."""
+
+from collections.abc import Mapping
+
+from percolate import ledger
+from percolate.config import Prices
+
+# Counted and shown, but not charged to either path: call counts (tokens carry the price),
+# one-off monitor setup, and upkeep of a document index that a search engine already has.
+NOT_CHARGED = {ledger.JUDGE_CALL, ledger.EMBED_MONITOR, ledger.INDEX_PASSAGE}
+
+
+def cost_by_operation(ops: Mapping[str, int], prices: Prices) -> dict[str, float]:
+    """Dollars per operation. An operation without a price is an error, never free."""
+    unit = {
+        ledger.SEARCH: prices.search,
+        ledger.EMBED_PASSAGE: prices.embed_passage,
+        ledger.ANN_LOOKUP: prices.ann_lookup,
+        ledger.CE_PAIR: prices.ce_pair,
+    }
+    for model, price in prices.judge_per_mtok.items():
+        unit[ledger.JUDGE_IN + model] = price.input / 1e6
+        unit[ledger.JUDGE_OUT + model] = price.output / 1e6
+    return {op: count * unit[op] for op, count in ops.items() if op not in NOT_CHARGED}
+
+
+def total_cost(ops: Mapping[str, int], prices: Prices) -> float:
+    return sum(cost_by_operation(ops, prices).values())
+
+
+def break_even_search_price(
+    push: Mapping[str, int], pull: Mapping[str, int], prices: Prices
+) -> float | None:
+    """The search price at which both paths cost the same. Push is cheaper above it.
+
+    Zero or less means push is cheaper at any search price. None if pull ran no search.
+    """
+    searches = pull.get(ledger.SEARCH, 0)
+    if not searches:
+        return None
+    other = {op: n for op, n in pull.items() if op != ledger.SEARCH}
+    return (total_cost(push, prices) - total_cost(other, prices)) / searches
