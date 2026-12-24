@@ -1,0 +1,42 @@
+"""A run on disk: alerts.jsonl, ledger.jsonl, summary.json and the config that produced it."""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from percolate import ledger
+from percolate.config import Config
+from percolate.runner import RunResult
+from percolate.types import Alert
+
+
+@dataclass(frozen=True)
+class Run:
+    name: str
+    alerts: list[Alert]
+    records: list[ledger.LedgerRecord]
+    summary: dict[str, Any]
+    config: Config
+
+
+def save(result: RunResult, config: Config, fixture: str, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    ledger.dump(result.alerts, out / "alerts.jsonl")
+    ledger.dump(result.records, out / "ledger.jsonl")
+    summary = {"fixture": fixture, **result.summary}
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (out / "config.json").write_text(config.model_dump_json(indent=2) + "\n")
+
+
+def load(path: Path) -> Run:
+    return Run(
+        name=path.name,
+        alerts=[
+            Alert.model_validate_json(line)
+            for line in (path / "alerts.jsonl").read_text().splitlines()
+        ],
+        records=ledger.load(path / "ledger.jsonl"),
+        summary=json.loads((path / "summary.json").read_text()),
+        config=Config.model_validate_json((path / "config.json").read_text()),
+    )

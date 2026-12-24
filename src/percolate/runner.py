@@ -1,0 +1,223 @@
+"""Builds the components, wires both paths and replays recorded pages on a simulated clock."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+
+from percolate import fakes, ids, ledger
+from percolate.clock import FixedStopwatch, LiveStopwatch, SimClock
+from percolate.config import Config
+from percolate.decide import DecisionStage
+from percolate.gate import RelevanceGate
+from percolate.pull.cron import CronScheduler, PullSearcher
+from percolate.push.pipeline import PushMatcher
+from percolate.stream.ingest import IngestedEvent, Ingestor
+from percolate.types import (
+    Alert,
+    Calibrator,
+    Differ,
+    DocIndex,
+    Embedder,
+    Judge,
+    Monitor,
+    MonitorIndex,
+    PageVersion,
+    PathName,
+    Reranker,
+    ScheduledRun,
+    SentState,
+    Stopwatch,
+    StoryClusterer,
+    Vectors,
+)
+
+ALL_PATHS: tuple[PathName, ...] = ("push", "pull", "pull_gated")
+
+
+@dataclass(frozen=True)
+class Components:
+    """One path's own set of stages. Paths never share an instance."""
+
+    differ: Differ
+    embedder: Embedder
+    monitor_index: MonitorIndex
+    reranker: Reranker
+    calibrator: Calibrator
+    story_clusterer: StoryClusterer
+    sent_state: SentState
+    doc_index: DocIndex
+    judge: Judge
+
+
+def build_stopwatch(config: Config) -> Stopwatch:
+    if config.latency.stopwatch == "fixed":
+        return FixedStopwatch(config.latency.fixed_s)
+    return LiveStopwatch()
+
+
+def build_components(config: Config, stopwatch: Stopwatch) -> Components:
+    real = [name for name, kind in config.components.model_dump().items() if kind == "real"]
+    if real:
+        raise NotImplementedError(f"no real implementation yet for: {', '.join(real)}")
+    stories = config.stories
+    return Components(
+        differ=fakes.FakeDiffer(),
+        embedder=fakes.FakeEmbedder(config.embed.dim),
+        monitor_index=fakes.FakeMonitorIndex(),
+        reranker=fakes.FakeReranker(),
+        calibrator=fakes.FakeCalibrator(),
+        story_clusterer=fakes.FakeStoryClusterer(
+            stories.window_hours, stories.near_copy_similarity, stories.cluster_similarity
+        ),
+        sent_state=fakes.FakeSentState(config.state.ttl_days),
+        doc_index=fakes.FakeDocIndex(),
+        judge=fakes.FakeJudge(config, stopwatch),
+    )
+
+
+@dataclass(frozen=True)
+class RunResult:
+    alerts: list[Alert]
+    records: list[ledger.LedgerRecord]
+    summary: dict[str, Any]
+
+
+def replay(
+    pages: Sequence[PageVersion],
+    monitors: Sequence[Monitor],
+    config: Config,
+    paths: Sequence[PathName] = ALL_PATHS,
+) -> RunResult:
+    if not pages:
+        raise ValueError("nothing to replay: no page versions")
+    pages = sorted(pages, key=lambda page: page.time_seen)
+    late = [m.monitor_id for m in monitors if m.created_at > pages[0].time_seen]
+    if late:
+        raise ValueError(f"monitors created after the replay starts: {', '.join(late)}")
+
+    alerts: list[Alert] = []
+    records: list[ledger.LedgerRecord] = []
+    with LiveStopwatch().measure() as wall:
+        for path in paths:
+            sent, written = _replay_path(path, pages, monitors, config)
+            alerts += sent
+            records += written
+    summary = {
+        "config_hash": ids.config_hash(config.model_dump(mode="json")),
+        "components": config.components.model_dump(),
+        "window": [pages[0].time_seen.isoformat(), pages[-1].time_seen.isoformat()],
+        "monitors": len(monitors),
+        "wall_s": round(wall.seconds, 3),
+        "paths": {path: summarize(path, alerts, records) for path in paths},
+    }
+    return RunResult(alerts, records, summary)
+
+
+def summarize(
+    path: PathName, alerts: Sequence[Alert], records: Sequence[ledger.LedgerRecord]
+) -> dict[str, Any]:
+    mine = [r for r in records if r.path == path]
+    return {
+        "events_ingested": sum(r.type == "event_ingested" for r in mine),
+        "events_dropped": sum(r.type == "event_dropped" for r in mine),
+        "alerts": sum(a.path == path for a in alerts),
+        "ops": ledger.count_ops(mine, charged=True),
+        "ops_after_window": ledger.count_ops(mine, charged=False),
+    }
+
+
+def _replay_path(
+    path: PathName, pages: Sequence[PageVersion], monitors: Sequence[Monitor], config: Config
+) -> tuple[list[Alert], list[ledger.LedgerRecord]]:
+    start, end = pages[0].time_seen, pages[-1].time_seen
+    log = ledger.MemoryLedger()
+    stopwatch = build_stopwatch(config)
+    parts = build_components(config, stopwatch)
+    log.write(
+        ledger.RunStarted(
+            path=path,
+            at=start,
+            config_hash=ids.config_hash(config.model_dump(mode="json")),
+            judge_config_hash=parts.judge.config_hash,
+            components=config.components.model_dump(),
+            window_start=start,
+            window_end=end,
+        )
+    )
+    vectors: dict[str, Vectors] = {}
+    for monitor in monitors:
+        texts = [monitor.query, *monitor.examples]
+        vectors[monitor.monitor_id] = parts.embedder.embed(texts, "query")
+        log.write(
+            ledger.MonitorRouted(
+                path=path,
+                at=start,
+                monitor_id=monitor.monitor_id,
+                query=monitor.query,
+                mtype=monitor.mtype,
+                route="push" if path == "push" and monitor.mtype == "push" else "pull",
+                ops={ledger.EMBED_MONITOR: len(texts)},
+            )
+        )
+
+    events: dict[str, IngestedEvent] = {}
+    ingestor = Ingestor(
+        path,
+        config,
+        parts.differ,
+        parts.embedder,
+        parts.story_clusterer,
+        parts.sent_state,
+        stopwatch,
+        log,
+    )
+    by_id = {m.monitor_id: m for m in monitors}
+    stage = DecisionStage(path, by_id, events, parts.sent_state, parts.judge, log)
+    gate = RelevanceGate(path, config.rerank.tau, parts.reranker, parts.calibrator, stopwatch, log)
+    clock = SimClock(start)
+    alerts: list[Alert] = []
+
+    if path == "push":
+        # Monitors routed to pull are logged but not run here; the router arrives in M3.
+        matcher = PushMatcher(config, parts.monitor_index, gate, stopwatch, log)
+        matcher.add_monitors([(m, vectors[m.monitor_id]) for m in monitors if m.mtype == "push"])
+        for page in pages:
+            clock.advance_to(page.time_seen)
+            if item := ingestor.ingest(page):
+                events[item.event.event_id] = item
+                candidates, lead_s = matcher.match(item)
+                alerts += stage.decide(candidates, at=clock.now(), lead_s=lead_s)
+        return alerts, log.records
+
+    searcher = PullSearcher(
+        path,
+        config,
+        {m.monitor_id: (m, vectors[m.monitor_id][0]) for m in monitors},
+        events,
+        parts.doc_index,
+        gate if path == "pull_gated" else None,
+        stopwatch,
+        log,
+    )
+    interval = timedelta(minutes=config.pull.interval_minutes)
+    runs = CronScheduler(interval, config.seed).runs(monitors, start, end)
+    for item in _in_time_order(pages, runs):
+        if isinstance(item, PageVersion):
+            clock.advance_to(item.time_seen)
+            if ingested := ingestor.ingest(item):
+                events[ingested.event.event_id] = ingested
+                parts.doc_index.add(ingested.event, ingested.vectors)
+        else:
+            clock.advance_to(item.at)
+            charged = item.at <= end
+            candidates, lead_s = searcher.search(item, charged=charged)
+            alerts += stage.decide(candidates, at=clock.now(), lead_s=lead_s, charged=charged)
+    return alerts, log.records
+
+
+def _in_time_order(pages: Sequence[PageVersion], runs: Any) -> list[PageVersion | ScheduledRun]:
+    """Pages before runs at equal times, so a page is searchable from its time_seen."""
+    timeline = [(page.time_seen, 0, page) for page in pages]
+    timeline += [(run.at, 1, run) for run in runs]
+    return [item for _, _, item in sorted(timeline, key=lambda entry: entry[:2])]
