@@ -15,8 +15,7 @@
       "Bash(git push *)",
       "Bash(git reset --hard*)",
       "Edit(./tests/fixtures/**/labels.jsonl)",
-      "Write(./tests/fixtures/**/labels.jsonl)",
-      "Edit(./configs/default.yaml)"
+      "Write(./tests/fixtures/**/labels.jsonl)"
     ],
     "deny": [
       "Read(./.env)",
