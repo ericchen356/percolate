@@ -329,8 +329,9 @@ stage 3: LLM judge                                      (expensive, final)
 {"relevant": true, "legitimate": true, "new_info": true, "timely": true,
  "confidence": 0.86, "facts": ["Passage Research cut NVDA target to $200 from $244"], "reason": "..."}
 ```
-- **Cache** by `(story_id, monitor_id)`. Never judge the same pair twice.
-- **Batch:** several candidate monitors per story in one call (they share the story text).
+- **Cache** by (model, prompt version, full input). The input includes the article text and the facts already sent, so a new article in an old story is judged again (D-010).
+- **Skip near-copies:** if the article is a near-copy of one already judged for the same (story, monitor), do not call the judge (D-011).
+- **One monitor per call**, so a verdict never depends on which other monitors share the call (D-011).
 - **Escalate:** if `confidence` is between e.g. 0.4 and 0.7, re-judge with a larger model.
 - **Trade-off:** cost against accuracy. Small-first with escalation gives most of the accuracy at a fraction of the cost.
 - The **same judge** (same prompt, same model) is used by the pull baseline. That is required for fairness.
@@ -541,6 +542,7 @@ Pull must get every advantage, or the results are not credible:
 - Exa-like run logic: look back **max(2 schedule periods, 2 days)**, take **10 candidates on the first run and 40 later**, drop already-seen pages, at most 10 to the judge.
 - The **same judge**, the same story dedup and the same sent-state.
 - **The only differences between the paths:** the trigger (timer or change) and the candidate step (search or reversed index).
+- **Two variants (D-013):** `pull` as described above, and `pull_gated`, which adds push's cross-encoder and tau before the judge. The headline cost and crossover use `pull_gated`.
 
 ---
 
@@ -551,14 +553,15 @@ Pull must get every advantage, or the results are not credible:
 2. Pool candidates from: push (all stages, loose), pull (all runs), and a wide BM25 + dense search (top 500 per monitor over the window).
 3. Label every pooled (story/page, monitor) pair with a **strong** LLM judge (and spot-check ~200 by hand).
 4. Treat the labeled pool as approximate ground truth. State this limit in the write-up.
+5. Split the labels by monitor. Tune calibration and $\tau$ on the dev monitors, and report recall and precision on the held-out monitors only (D-009).
 
 Cost estimate: ~100k pair labels with a cheap strong model, well under $100.
 
 ### 16.2 Metrics
-- **Cost:** count operations (searches, lookups, embeddings, cross-encoder calls, judge calls) and price them with `cost_model.py`. Do not pay real Exa prices.
+- **Cost:** count operations (searches, lookups, embeddings, cross-encoder calls, judge calls) and price them with `cost_model.py`, using the unit prices in `configs/default.yaml` (D-007). Do not pay real Exa prices.
 - **Latency:** report two numbers separately:
   - **source delay:** publication → event enters the pipeline (not our system; GDELT alone is 15–30 min);
-  - **pipeline latency:** event enters → alert (our system; push ≈ seconds, pull ≈ up to one interval).
+  - **pipeline latency:** event enters → alert (our system; push ≈ seconds, pull ≈ up to one interval). It is simulated event time plus measured stage durations, without queueing (D-008).
 - **Recall and precision** against the pool, for push, pull and their union.
 - **Duplicate alerts** per story per monitor.
 - **Judge calls per change** (target 0.05–0.1).
@@ -567,7 +570,7 @@ Cost estimate: ~100k pair labels with a cheap strong model, well under $100.
 | # | Experiment | Output |
 |---|---|---|
 | E1 | Push vs pull at 2k–10k monitors, hourly | Cost, latency and recall table (**the first chart to get**) |
-| E2 | Crossover sweep: monitors 1k → 100k × interval 15 min / 1 h / 6 h / 1 day | Cost curves, crossover point marked |
+| E2 | Crossover sweep: monitors 1k → 100k × interval 15 min / 1 h / 6 h / 1 day × pull search price | Cost curves, crossover marked per search price, break-even search price |
 | E3 | Threshold sweep: $\tau$ against recall and judge calls | Recall–cost curve; chosen $\tau$ |
 | E4 | Ablations: no monitor expansion; no cross-encoder; no calibration; no story dedup | What each part contributes |
 | E5 | Story dedup: judge calls and duplicate alerts with and without it | Savings ("1 story, 23 sources, judged once") |
@@ -586,7 +589,7 @@ Cost estimate: ~100k pair labels with a cheap strong model, well under $100.
 
 1. **Recall with absolute thresholds** is the biggest risk. Mitigations: monitor expansion, a cross-encoder stage, calibration, a loose stage-1 threshold.
 2. **Monitor expansion quality:** bad example headlines can hurt precision. Measure it with ablation E4.
-3. **Judge reliability:** LLM judges can be inconsistent. Mitigations: fixed prompts, structured output, temperature 0, spot-checks against hand labels.
+3. **Judge reliability:** LLM judges can be inconsistent. Mitigations: fixed prompts, structured output, a disk cache for repeatability (D-014), spot-checks against hand labels.
 4. **Ground-truth bias:** pooling only finds what some system found. State the limit. Add the wide search to the pool to reduce it.
 5. **GDELT text fetching:** some sites block or paywall. Use CC-NEWS for the main experiments and GDELT only for the live demo.
 6. **Event-time correctness:** use the simulated clock for both paths. Never mix wall time into the metrics.
@@ -671,10 +674,10 @@ Mapping to Exa: the change feed would come from exa-d's "page changed → recomp
 
 - Python 3.11+, managed with `uv`. Type hints everywhere. `pydantic` or `dataclasses` for the models in §12.
 - `pytest` for tests. **No network in unit tests.** Use recorded fixtures (small JSONL slices of events).
-- Deterministic: fixed seeds, temperature 0 for judges, a **simulated clock** for all experiment time.
+- Deterministic: fixed seeds, cached judge calls (D-014), a **simulated clock** for all experiment time.
 - All thresholds, model names, windows and paths live in `configs/default.yaml`.
 - The ledger is JSONL, one line per decision, with `event_id` / `story_id` / `monitor_id` keys.
-- Cache every LLM call on disk, keyed by a hash of (model, prompt, input).
+- Cache every LLM call on disk, keyed by a hash of (model, prompt version, full input).
 - Keep the MVP on one machine. **Do not add Kafka, Kubernetes, Redis or a vector DB server** unless the user asks.
 - When a design choice is open, pick one, write it in `docs/DECISIONS.md` with a one-line reason, and keep it consistent.
 - Prefer small, testable modules matching §13. Each stage should run on its own (CLI entry points) and inside the async pipeline.
