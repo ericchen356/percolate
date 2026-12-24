@@ -97,21 +97,21 @@ def report(
     def delay(path: str) -> str:
         ingested = [r for r in run.records if r.type == "event_ingested" and r.path == path]
         known = [r.source_delay_s for r in ingested if r.source_delay_s is not None]
-        return f"{_durations(metrics.percentiles(known))} ({len(ingested) - len(known)} unknown)"
+        return f"{durations(metrics.percentiles(known))} ({len(ingested) - len(known)} unknown)"
 
     rows = [row("alerts", lambda p: str(len(view.alerts(p, compared))))]
     if labels is None:
         rows.append(("recall, precision", ["no labels"] * len(paths)))
     else:
         rows += [
-            row(f"recall ({side})", lambda p: _ratio(scores[p].recall), paths),
-            row(f"precision ({side})", lambda p: _ratio(scores[p].precision), paths),
+            row(f"recall ({side})", lambda p: ratio(scores[p].recall), paths),
+            row(f"precision ({side})", lambda p: ratio(scores[p].precision), paths),
             row(f"duplicate alerts ({side})", lambda p: str(scores[p].duplicates), paths),
         ]
     rows += [
         row(
             "pipeline latency p50 / p95",
-            lambda p: _durations(metrics.percentiles(view.latencies(p, compared))),
+            lambda p: durations(metrics.percentiles(view.latencies(p, compared))),
         ),
         row("source delay p50 / p95", delay, paths),
     ]
@@ -163,7 +163,7 @@ def report(
             lines.append(f"recall of push minus the other path ({side}, paired by monitor):")
             for path in rivals:
                 found = metrics.recall_difference(scores["push"], scores[path], **sampling)
-                lines.append(f"  against {path}: {_difference(found)}")
+                lines.append(f"  against {path}: {difference(found)}")
         shared = f"{len(view.shared)} monitors that every path ran"
         lines.append(f"stories alerted, on the {shared} (agreement, not recall):")
         for path in rivals:
@@ -205,7 +205,7 @@ def report(
     return "\n".join(lines)
 
 
-def _difference(found: metrics.Difference | None) -> str:
+def difference(found: metrics.Difference | None) -> str:
     if found is None:
         return "n/a"
     return f"{found.value:+.2f} [{found.low:+.2f}, {found.high:+.2f}]"
@@ -219,18 +219,18 @@ def _price(price: float | None) -> str:
     )
 
 
-def _durations(values: tuple[float, float] | None) -> str:
-    return "n/a" if values is None else " / ".join(_duration(value) for value in values)
+def durations(values: tuple[float, float] | None) -> str:
+    return "n/a" if values is None else " / ".join(duration(value) for value in values)
 
 
-def _duration(seconds: float) -> str:
+def duration(seconds: float) -> str:
     for unit, size in (("h", 3600), ("min", 60), ("s", 1)):
         if seconds >= size:
             return f"{seconds / size:.3g}{unit}"
     return f"{seconds * 1000:.3g}ms"
 
 
-def _ratio(ratio: metrics.Ratio) -> str:
+def ratio(ratio: metrics.Ratio) -> str:
     if ratio.value is None:
         return "n/a"
     text = f"{ratio.value:.2f} ({ratio.hits}/{ratio.total})"

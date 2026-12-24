@@ -15,6 +15,7 @@ import argparse
 import gzip
 import io
 import json
+import random
 import time
 import urllib.error
 import urllib.request
@@ -139,6 +140,8 @@ def main() -> None:
         path.write_text(text, encoding="utf-8", newline="\n")
 
     if args.what == "seeds":
+        # The generator takes them in order, and may not need all: every day gets its share.
+        random.Random(0).shuffle(rows)
         dump([{"title": r["title"], "time_seen": r["time_seen"]} for r in rows], args.out)
         return
     pages = [

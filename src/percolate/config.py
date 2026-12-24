@@ -134,10 +134,17 @@ class Generate(Section):
     max_query_similarity: float = Share
 
 
+class Blind(Section):
+    model: str
+    effort: Effort
+    max_tokens: PositiveInt
+
+
 class Eval(Section):
     dev_fraction: float = Share
     bootstrap_samples: PositiveInt
     confidence: float = Share
+    blind: Blind
 
 
 class TokenPrice(Section):
@@ -174,7 +181,12 @@ class Config(Section):
 
     @model_validator(mode="after")
     def models_have_prices(self) -> "Config":
-        for model in (self.judge.model, self.judge.escalation_model, self.generate.model):
+        for model in (
+            self.judge.model,
+            self.judge.escalation_model,
+            self.generate.model,
+            self.eval.blind.model,
+        ):
             if model not in self.prices.judge_per_mtok:
                 raise ValueError(f"prices.judge_per_mtok has no entry for {model}")
         return self

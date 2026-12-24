@@ -270,7 +270,7 @@ def test_a_sampled_path_gets_no_cost_and_no_break_even_price(tmp_path):
 
 
 def test_durations_are_readable():
-    shown = [compare._duration(s) for s in (0.0061, 3, 1420, 22800)]
+    shown = [compare.duration(s) for s in (0.0061, 3, 1420, 22800)]
     assert shown == ["6.1ms", "3s", "23.7min", "6.33h"]
 
 

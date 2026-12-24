@@ -13,11 +13,15 @@ from percolate.types import Alert
 
 @dataclass(frozen=True)
 class Run:
-    name: str
+    folder: Path
     alerts: list[Alert]
     records: list[ledger.LedgerRecord]
     summary: dict[str, Any]
     config: Config
+
+    @property
+    def name(self) -> str:
+        return self.folder.name
 
 
 def save(result: RunResult, config: Config, fixture: str, out: Path) -> None:
@@ -35,7 +39,7 @@ def save(result: RunResult, config: Config, fixture: str, out: Path) -> None:
 
 def load(path: Path) -> Run:
     return Run(
-        name=path.name,
+        folder=path,
         alerts=[
             Alert.model_validate_json(line) for line in ledger.read_lines(path / "alerts.jsonl")
         ],

@@ -16,10 +16,12 @@ from percolate import explain as explaining
 from percolate import ids, ledger, rundir, runner
 from percolate import invariants as run_invariants
 from percolate.config import DEFAULT_CONFIG, FAKES, ROOT, load_config
+from percolate.eval import blind
 from percolate.eval import compare as comparing
 from percolate.eval import fit as fitting
 from percolate.eval import judge_check as checking
 from percolate.eval import label_sheet as sheets
+from percolate.eval import report as reporting
 from percolate.eval.labels import load_labels
 from percolate.eval.split import freeze_split as freezing
 from percolate.eval.split import load_split
@@ -313,6 +315,66 @@ def label_sheet(
     """Write the fixture's labels as text for a person to check. Prints no label."""
     for path in sheets.write(_load(run), out):
         typer.echo(f"-> {path}")
+
+
+@app.command("blind-label")
+def blind_label(
+    runs: Annotated[list[Path], typer.Argument(help="Runs on the same fixture.")],
+) -> None:
+    """Label the alerted pages of the monitors that every path ran, without showing the path."""
+    loaded = [_load(run) for run in runs]
+    config = load_config()  # the labeller and the spending limit do not belong to a run
+    folder = _fixture(Path(loaded[0].summary["fixture"]))
+    if any(run.summary["fixture"] != loaded[0].summary["fixture"] for run in loaded):
+        typer.echo("the runs are on different fixtures", err=True)
+        raise typer.Exit(2)
+    shared = set.intersection(*(comparing.View(run).shared for run in loaded))
+    chosen = blind.pairs(loaded, shared, config.seed)
+    calls = runner.build_model_calls(config, runner.build_stopwatch(config), purpose="blind")
+    _, events = runner.judge_and_events(load_pages(folder / "pages.jsonl"), loaded[0].config)
+    with _model_errors():
+        labels, failed = blind.label(
+            chosen,
+            {m.monitor_id: m for m in load_monitors(folder / "monitors.jsonl")},
+            {event_id: item.event for event_id, item in events.items()},
+            config.eval.blind,
+            calls,
+            config.judge.concurrency,
+        )
+    for run in loaded:
+        blind.save(labels, run.folder)
+    for alerted, name in ((True, "alerted"), (False, "turned down by the judge")):
+        mine = [x for x in labels if x.alerted == alerted]
+        typer.echo(f"{sum(x.wanted for x in mine)} of {len(mine)} pages {name} are wanted")
+    typer.echo(
+        f"{len(shared)} monitors, {len(failed)} pages without a usable answer; model calls: "
+        f"{calls.live} live (${calls.spent_usd:.4f}), {calls.cached} from the cache"
+    )
+
+
+@app.command()
+def report(
+    run: Annotated[Path, typer.Argument(help="A run directory.")],
+    ablation: Annotated[
+        Path | None, typer.Option(help="The same run with the gate on the similarity alone.")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Folder for e1.md and e1.png. Default: the run.")
+    ] = None,
+) -> None:
+    """Write the E1 table and chart."""
+    folder = out or run
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        result = reporting.collect(_load(run))
+        other = reporting.collect(_load(ablation)) if ablation else None
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+    text = reporting.markdown(result, other, "e1.png")
+    (folder / "e1.md").write_text(text, encoding="utf-8", newline="\n")
+    reporting.draw(result, folder / "e1.png")
+    typer.echo(f"-> {folder / 'e1.md'}, {folder / 'e1.png'}")
 
 
 @app.command("generate-monitors")

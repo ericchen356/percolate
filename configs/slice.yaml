@@ -1,0 +1,9 @@
+# Overlay for the large run on the news slice: percolate replay --overlay configs/slice.yaml
+paths:
+  fixtures: data/raw         # built by scripts/make_news_slice.py, not in git
+
+pull:
+  ungated_sample: 100        # a recall reference; all 2,000 would cost about $230 (D-029)
+
+judge:
+  max_spend_usd: 25

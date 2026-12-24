@@ -1,6 +1,7 @@
 """invariants, explain, doctor and the CLI."""
 
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -99,7 +100,7 @@ def test_explain_names_the_stage_that_decided(run):
 def test_explain_tells_a_full_top_k_from_a_low_score():
     config = fixed_config(match={"top_k": 1})
     result = runner.replay([FILLER, NEWS, END], [ACME, QUAKE], config)
-    run = rundir.Run("r", result.alerts, result.records, result.summary, config)
+    run = rundir.Run(Path("r"), result.alerts, result.records, result.summary, config)
     push, *_ = outcomes(run, event(run, "Acme AI closes round"), "quakes")
     assert "not among the top 1 monitors" in push
 
@@ -112,7 +113,7 @@ def test_explain_says_when_searches_ranked_a_change_too_low():
     ]
     config = fixed_config(pull={"first_run_candidates": 2, "later_run_candidates": 2})
     result = runner.replay([FILLER, late, *crowd, END], [QUAKE], config)
-    run = rundir.Run("r", result.alerts, result.records, result.summary, config)
+    run = rundir.Run(Path("r"), result.alerts, result.records, result.summary, config)
     _, pull, _ = outcomes(run, event(run, "Acme AI closes round"), "quakes")
     assert "searches covered this change, and it never ranked in their top 2" in pull
 
@@ -124,7 +125,7 @@ def test_explain_names_the_judge_cap():
     news = [p.model_copy(update={"title": p.title + f" {i} million"}) for i, p in enumerate(news)]
     config = fixed_config(pull={"max_judged_per_run": 1})
     result = runner.replay([FILLER, *news, END], [ACME], config)
-    run = rundir.Run("r", result.alerts, result.records, result.summary, config)
+    run = rundir.Run(Path("r"), result.alerts, result.records, result.summary, config)
     skipped = [r for r in run.records if r.type == "judge_skipped" and r.reason == "over_cap"]
     assert skipped and all(r.story_id for r in skipped)
     # The last run has no cap, so every page is judged in the end (D-025).
@@ -140,7 +141,7 @@ def test_explain_names_the_judge_cap():
 def test_explain_says_that_a_monitor_is_not_in_the_sample():
     config = fixed_config(pull={"ungated_sample": 1})
     result = runner.replay([FILLER, NEWS, END], [ACME, QUAKE], config)
-    run = rundir.Run("r", result.alerts, result.records, result.summary, config)
+    run = rundir.Run(Path("r"), result.alerts, result.records, result.summary, config)
     news = event(run, "Acme AI closes round")
     pull = [outcomes(run, news, m)[1] for m in ("acme-funding", "quakes")]
     assert sum("only a sample of the monitors" in line for line in pull) == 1

@@ -1,5 +1,7 @@
 """Fitting the calibrator and choosing tau, on hand-made scores and on a small run."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from typer.testing import CliRunner
@@ -35,7 +37,7 @@ DATA = Data(ROWS, {"a", "b", "c"}, news=5, pull_found=4)
 @pytest.fixture
 def run():
     config = fixed_config(rerank={"tau": 0})
-    return rundir.Run("r", [], [], {"fixture": "f"}, config)
+    return rundir.Run(Path("r"), [], [], {"fixture": "f"}, config)
 
 
 def test_cuts_count_news_and_pairs():
