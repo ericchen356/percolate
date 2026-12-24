@@ -3,6 +3,8 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from percolate import fakes, ids
+from percolate.clock import FixedStopwatch
 from percolate.config import FAKES, Config, load_config
 from percolate.types import Monitor, PageVersion
 
@@ -48,3 +50,25 @@ def fixed_config(**overrides: Any) -> Config:
     """Fakes for every stage, and fixed durations so latencies can be asserted exactly."""
     fixed = {"latency": {"stopwatch": "fixed", "fixed_s": 0.5}, **overrides}
     return load_config(overlay=FAKES, overrides=fixed)
+
+
+def event_of(version: PageVersion) -> str:
+    return ids.event_id(version.url, ids.content_hash(version.title, version.text))
+
+
+class ScriptedJudge(fakes.FakeJudge):
+    """Applies queued changes to the fake verdicts, in call order, and keeps the requests."""
+
+    def __init__(self, *changes):
+        self.config = fixed_config()
+        super().__init__(self.config, FixedStopwatch(2.0))
+        self.changes = list(changes)
+        self.batches = []
+
+    def judge(self, requests):
+        self.batches.append(list(requests))
+        ok = {"relevant": True, "legitimate": True, "new_info": True, "timely": True}
+        return [
+            v.model_copy(update={**ok, **(self.changes.pop(0) if self.changes else {})})
+            for v in super().judge(requests)
+        ]

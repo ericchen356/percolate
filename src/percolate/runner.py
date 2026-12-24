@@ -222,19 +222,25 @@ def judge(
     sent_facts: tuple[str, ...],
 ) -> Verdict | None:
     """The judge's verdict on one change. None if the page version was dropped at ingest."""
+    stage, events = judge_and_events(pages, config)
+    if event_id not in events:
+        return None
+    item = events[event_id]
+    request = JudgeRequest(
+        event=item.event, monitor=monitor, story_id=item.story.story_id, sent_facts=sent_facts
+    )
+    return stage.judge([request])[0]
+
+
+def judge_and_events(
+    pages: Sequence[PageVersion], config: Config
+) -> tuple[Judge, dict[str, IngestedEvent]]:
+    """The judge and all change events, without loading the embedding model."""
     fast = config.components.model_copy(update={"embedder": "fake", "doc_index": "fake"})
     config = config.model_copy(update={"components": fast})
     parts = build_components(config, build_stopwatch(config))
-    for item in ingest_all(pages, config, parts):
-        if item.event.event_id == event_id:
-            request = JudgeRequest(
-                event=item.event,
-                monitor=monitor,
-                story_id=item.story.story_id,
-                sent_facts=sent_facts,
-            )
-            return parts.judge.judge([request])[0]
-    return None
+    items = ingest_all(pages, config, parts)
+    return parts.judge, {item.event.event_id: item for item in items}
 
 
 def summarize(

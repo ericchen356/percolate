@@ -126,6 +126,15 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Traps: Any change to the prompt, schema or settings changes every cache key, and the next full run is paid for again (D-020). An API error stops the run; it must never turn into a "no alert" verdict. Latency is that of the last attempt, without retries (D-023).
 - Status: real
 
+## src/percolate/eval/judge_check.py
+- Role: scores the judge on the labelled rows of dev monitors, to tune its prompt
+- Run alone: `percolate judge-check [--effort low|medium|high] [--monitor <id>] [--all]`
+- Config keys: `judge`, `eval.dev_fraction`
+- Ledger events: none
+- Tests: `test_judge_check.py`
+- Traps: It refuses held-out monitors (D-009). A later article counts as wanted only if the judge missed the news in the earlier ones.
+- Status: real
+
 ## src/percolate/push/pipeline.py
 - Role: each change looks up monitors
 - Run alone: `percolate replay --path push`

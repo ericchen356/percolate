@@ -1,30 +1,13 @@
 """The shared back half, driven by a scripted judge."""
 
 import pytest
-from worlds import ACME, FUNDING, QUAKE, at, fixed_config, page
+from worlds import ACME, FUNDING, QUAKE, ScriptedJudge, at, fixed_config, page
 
 from percolate import fakes, ledger
 from percolate.clock import FixedStopwatch
 from percolate.decide import DecisionStage
 from percolate.stream.ingest import Ingestor
 from percolate.types import Candidate, ModelUsage
-
-
-class ScriptedJudge(fakes.FakeJudge):
-    """Applies queued changes to the fake verdicts, in call order, and keeps the requests."""
-
-    def __init__(self, *changes):
-        super().__init__(fixed_config(), FixedStopwatch(2.0))
-        self.changes = list(changes)
-        self.batches = []
-
-    def judge(self, requests):
-        self.batches.append(list(requests))
-        ok = {"relevant": True, "legitimate": True, "new_info": True, "timely": True}
-        return [
-            v.model_copy(update={**ok, **(self.changes.pop(0) if self.changes else {})})
-            for v in super().judge(requests)
-        ]
 
 
 class World:

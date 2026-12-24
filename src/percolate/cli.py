@@ -15,7 +15,10 @@ from percolate import ids, rundir, runner
 from percolate import invariants as run_invariants
 from percolate.config import DEFAULT_CONFIG, FAKES, ROOT, load_config
 from percolate.eval import compare as comparing
+from percolate.eval import judge_check as checking
+from percolate.eval.labels import load_labels
 from percolate.eval.split import freeze_split as freezing
+from percolate.eval.split import load_split
 from percolate.judge.cache import ModelCallError
 from percolate.stream.replay import load_monitors, load_pages
 from percolate.types import PathName
@@ -199,6 +202,49 @@ def judge(
     typer.echo(verdict.reason)
     for fact in verdict.facts:
         typer.echo(f"- {fact}")
+
+
+@app.command("judge-check")
+def judge_check(
+    monitor: Annotated[
+        list[str] | None, typer.Option(help="Only these monitors. Default: all dev monitors.")
+    ] = None,
+    effort: Annotated[
+        str | None, typer.Option(help="Try another judge.effort: low, medium or high.")
+    ] = None,
+    fixture: Annotated[str, typer.Option(help="Folder under paths.fixtures.")] = "tiny",
+    show_all: Annotated[bool, typer.Option("--all", help="Show the correct rows too.")] = False,
+    fakes: Annotated[bool, typer.Option("--fakes", help="Use the fake judge.")] = False,
+) -> None:
+    """Score the judge on the labelled rows of dev monitors. Held-out monitors are refused."""
+    overrides = {"judge": {"effort": effort}} if effort else None
+    config = load_config(overlay=FAKES if fakes else None, overrides=overrides)
+    folder = _fixture(config.paths.fixtures / fixture)
+    known = {m.monitor_id: m for m in load_monitors(folder / "monitors.jsonl")}
+    types = {m: known[m].mtype for m in known}
+    split = load_split(folder, types, config.eval.dev_fraction, config.seed)
+    if unknown := sorted(set(monitor or ()) - set(known)):
+        typer.echo(f"no such monitor: {', '.join(unknown)}", err=True)
+        raise typer.Exit(2)
+    chosen = monitor or [m for m, side in split.items() if side == "dev"]
+    stage, events = runner.judge_and_events(load_pages(folder / "pages.jsonl"), config)
+    try:
+        with _model_errors():
+            rows = checking.check(
+                load_labels(folder) or [],
+                {event_id: item.event for event_id, item in events.items()},
+                {m: known[m] for m in chosen},
+                split,
+                stage,
+                config.judge.concurrency,
+            )
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+    if not rows:
+        typer.echo("no labelled rows for these monitors")
+        return
+    typer.echo(checking.report(rows, config.prices, show_all=show_all))
 
 
 @app.command("freeze-split")
