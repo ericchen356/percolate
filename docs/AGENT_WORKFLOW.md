@@ -56,9 +56,9 @@ M0 builds these as stubs. Each later milestone makes them real. They are the mai
 
 | Command | What it does | Exit code |
 |---|---|---|
-| `uv run percolate replay --fixture tiny [--path push\|pull\|both] [--out runs/<id>]` | Runs the full pipeline on the tiny fixture with the simulated clock. Writes `alerts.jsonl`, `ledger.jsonl`, `summary.json`. Finishes in < 30 s on a laptop. | 0 on success |
-| `uv run percolate explain <event_id\|alert_id\|monitor_id> --run runs/<id>` | Prints the ledger trace for that key: each stage, score, threshold and verdict. Answers "why did this match?" and "why did this miss?". | 0, or 1 if the key is unknown |
-| `uv run percolate compare runs/<a> [runs/<b>]` | Prints the push-vs-pull table: alerts, recall against fixture labels, precision, p50/p95 pipeline latency, source delay, cost per operation. | 0 |
+| `uv run percolate replay --fixture tiny [--path push\|pull\|pull_gated\|both] [--out runs/<id>]` | Runs the full pipeline on the tiny fixture with the simulated clock. `both` runs all three paths (D-013). Writes `alerts.jsonl`, `ledger.jsonl`, `summary.json`. Finishes in < 30 s on a laptop. | 0 on success |
+| `uv run percolate explain <event_id\|alert_id\|monitor_id> [--monitor <id>] --run runs/<id>` | Prints the ledger trace for that key: each stage, score, threshold and verdict. Answers "why did this match?" and "why did this miss?". | 0, or 1 if the key is unknown |
+| `uv run percolate compare runs/<a> [runs/<b>] [--search-price X] [--misses]` | Prints the push-vs-pull table: alerts, recall against fixture labels, precision, p50/p95 pipeline latency, source delay, cost per operation. | 0 |
 | `uv run percolate invariants runs/<id>` | Checks the run: no duplicate `alert_id`, every alert has a ledger trace, push and pull used the same judge config hash, no alert time earlier than its event time, latency and source delay are both present. | 0 only if all pass |
 | `uv run percolate doctor` | Checks the environment: Python version, `ANTHROPIC_API_KEY` present (does not print it), model caches, fixture files, disk cache directory. | 0 if ready |
 | `./scripts/check.sh [--fast]` | Format check, lint, type check, tests. `--fast` skips tests marked `slow`. | 0 only if all pass |

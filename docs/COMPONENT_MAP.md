@@ -15,62 +15,171 @@ Format:
 - Status: stub | fake-backed | real
 ```
 
+M0 is built with a fake for every model, index and store. The fakes compare words, so no M0 number is a result.
+
+# Built
+
+## src/percolate/types.py, config.py
+- Role: contracts between stages; config schema
+- Config keys: all of `configs/default.yaml`
+- Ledger events: none
+- Tests: `test_contracts.py`
+- Traps: Track branches must not change them (`scripts/contract_guard.sh`). Unknown config keys are an error, and every judge model needs a price.
+- Status: real
+
 ## src/percolate/clock.py
-- Status: not built
+- Role: `SimClock` for decisions, `LiveStopwatch` / `FixedStopwatch` for durations
+- Config keys: `latency`
+- Ledger events: none
+- Tests: `test_clock_ids.py`, `test_architecture.py`
+- Traps: Measured time must never reach a decision, or two replays could differ (D-008).
+- Status: real
 
 ## src/percolate/ids.py
-- Status: not built
+- Role: every sha256 ID, digest and cache key
+- Ledger events: none
+- Tests: `test_clock_ids.py`
+- Traps: IDs are pinned in a test. Changing the scheme invalidates saved runs and labels.
+- Status: real
 
 ## src/percolate/ledger.py
-- Status: not built
+- Role: record types and operation counts
+- Ledger events: defines all 12
+- Tests: `test_contracts.py`
+- Traps: A new operation name needs a price or an entry in the uncharged list in `eval/cost_model.py`.
+- Status: real
+
+## src/percolate/fakes.py
+- Role: deterministic stand-in for every stage
+- Config keys: `components`, thresholds of each stage
+- Ledger events: none
+- Tests: `test_contracts.py`, `test_pipeline.py`
+- Traps: Two gaps are strict expected failures: rewording (M3) and same words on another topic (M2). They fail the suite once fixed, so remove the marker then.
+- Status: real
 
 ## src/percolate/stream/replay.py
-- Status: not built
+- Role: reads recorded pages and monitors in event-time order
+- Run alone: `percolate replay --path both`
+- Config keys: `paths.fixtures`
+- Ledger events: none
+- Tests: `test_fixture.py`
+- Traps: File order breaks ties, so keep `pages.jsonl` sorted.
+- Status: real
 
-## src/percolate/stream/diff.py
-- Status: not built
+## src/percolate/stream/ingest.py
+- Role: shared front half: page -> diff -> change -> vectors -> story
+- Config keys: `embed`, `stories`
+- Ledger events: `event_ingested`, `event_dropped`, `story_assigned`
+- Tests: `test_pipeline.py`
+- Traps: An edit carries only its new paragraph. The clusterer has to compare it with its own page by containment, or the edit starts a new story and loses the facts already sent. M3's real clusterer needs the same rule.
+- Status: real, on fake stages
 
-## src/percolate/monitors/generate.py
-- Status: not built
+## src/percolate/gate.py
+- Role: cross-encoder, calibration and tau, for push and gated pull (D-013)
+- Config keys: `rerank`
+- Ledger events: `candidate_scored`
+- Tests: `test_pipeline.py`
+- Traps: tau is a placeholder until M2 chooses it on dev monitors.
+- Status: real, on fake stages
 
-## src/percolate/monitors/state.py
-- Status: not built
-
-## src/percolate/pull/doc_index.py
-- Status: not built
-
-## src/percolate/pull/cron.py
-- Status: not built
-
-## src/percolate/judge/judge.py
-- Status: not built
-
-## src/percolate/push/embed.py
-- Status: not built
-
-## src/percolate/push/monitor_index.py
-- Status: not built
-
-## src/percolate/push/rerank.py
-- Status: not built
-
-## src/percolate/push/calibrate.py
-- Status: not built
-
-## src/percolate/push/stories.py
-- Status: not built
-
-## src/percolate/push/router.py
-- Status: not built
+## src/percolate/decide.py
+- Role: shared back half: near-copy skip -> sent facts -> judge -> alert (D-012)
+- Config keys: `state`, `judge`
+- Ledger events: `judge_skipped`, `judged`, `alert_sent`, `alert_suppressed`
+- Tests: `test_decide.py`
+- Traps: Changes of one story are judged one after another, because each needs the facts the previous one sent. A failed or refused verdict does not mark the copy group as judged.
+- Status: real, on fake stages
 
 ## src/percolate/push/pipeline.py
-- Status: not built
+- Role: each change looks up monitors
+- Run alone: `percolate replay --path push`
+- Config keys: `match`
+- Ledger events: `monitors_matched`
+- Tests: `test_pipeline.py`
+- Traps: Only push-type monitors are indexed. The others are logged as routed to pull and do not run on the push path until the M3 router.
+- Status: real, on fake stages
 
-## src/percolate/eval/ (pool, metrics, cost_model, sweep, report)
-- Status: not built
+## src/percolate/pull/cron.py
+- Role: each monitor searches on a schedule
+- Run alone: `percolate replay --path pull` or `pull_gated`
+- Config keys: `pull`
+- Ledger events: `search_run`
+- Tests: `test_pipeline.py`, `test_contracts.py`
+- Traps: Runs after the last page exist so that late news is found. Their operations are marked uncharged, or pull would pay for time that push does not cover.
+- Status: real, on fake stages
 
-## src/percolate/stream/adapters/ (wikipedia_sse, gdelt, rss, hn, testsite)
-- Status: not built
+## src/percolate/runner.py
+- Role: builds the stages, replays each path separately
+- Run alone: `percolate replay --path both`
+- Config keys: `components`
+- Ledger events: `run_started`, `monitor_routed`
+- Tests: `test_pipeline.py`
+- Traps: Paths never share a component instance. `both` means push, pull and pull_gated.
+- Status: real
 
-## dashboard/
-- Status: not built
+## src/percolate/rundir.py
+- Role: saves and loads a run: alerts, ledger, summary, config
+- Ledger events: none
+- Tests: `test_levers.py`
+- Status: real
+
+## src/percolate/invariants.py
+- Role: properties every run must have
+- Run alone: `percolate invariants <run>`
+- Ledger events: none
+- Tests: `test_levers.py`
+- Traps: Each check has a test that breaks a run on purpose. Add one with every new check.
+- Status: real
+
+## src/percolate/explain.py
+- Role: why something matched or did not
+- Run alone: `percolate explain <id> [--monitor <id>] --run <run>`
+- Ledger events: none
+- Tests: `test_levers.py`
+- Traps: If it cannot answer, a ledger event is missing.
+- Status: real
+
+## src/percolate/doctor.py
+- Role: checks the machine
+- Run alone: `percolate doctor`
+- Ledger events: none
+- Tests: `test_levers.py`
+- Traps: Reports whether the API key is set and never prints it.
+- Status: real
+
+## src/percolate/eval/ (labels, split, metrics, cost_model, compare)
+- Role: held-out recall and precision, cost, the push-vs-pull table
+- Run alone: `percolate compare <run> [--search-price X] [--misses]`
+- Config keys: `eval`, `prices`
+- Ledger events: none
+- Tests: `test_eval.py`
+- Traps: Prices are applied after the run, so a new price needs no replay. Only push-type monitors are compared, and recall uses held-out monitors only.
+- Status: real
+
+## tests/fixtures/tiny/
+- Role: 244 CC-NEWS leads, 49 invented page versions, 60 monitors, labels
+- Run alone: `uv run --group fixture python scripts/make_tiny_fixture.py build`
+- Ledger events: none
+- Tests: `test_fixture.py`
+- Traps: `fetch` needs the network and writes to `.cache/`. Labels were judged on the stored 60 words, not on the full article.
+- Status: data
+
+# Not built
+
+| Module | Milestone |
+|---|---|
+| stream/diff.py | M1 |
+| pull/doc_index.py | M1 |
+| judge/judge.py | M1 |
+| push/embed.py | M1 (D-017) |
+| monitors/state.py | M1 |
+| push/monitor_index.py | M2 |
+| push/rerank.py | M2 |
+| push/calibrate.py | M2 |
+| push/stories.py | M3 |
+| push/router.py | M3 |
+| monitors/generate.py | M1 |
+| eval/report.py | M2 |
+| eval/pool.py, eval/sweep.py | M3 |
+| stream/adapters/ | M3 |
+| dashboard/ | M4 |

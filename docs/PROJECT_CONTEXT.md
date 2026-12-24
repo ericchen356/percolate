@@ -443,7 +443,11 @@ percolate/
   scripts/
     make_diagram.py              # regenerates the architecture diagram
   src/percolate/
+    decide.py                    # shared back half: near-copy skip → sent facts → judge → alert
+    gate.py                      # shared cross-encoder + calibration + tau
+    runner.py                    # builds the stages and replays each path
     stream/
+      ingest.py                  # shared front half: diff → embed → story
       replay.py                  # read CC-NEWS (+ Wikipedia revisions) → time-ordered ChangeEvents; record/replay
       diff.py                    # boilerplate removal, block hashing, new text only
       adapters/
