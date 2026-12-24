@@ -1,0 +1,78 @@
+# All thresholds, model names, windows, paths and prices. Schema: src/percolate/config.py.
+seed: 7
+
+paths:
+  fixtures: tests/fixtures
+  cache: .cache/percolate
+
+# fake | real, per stage. Each milestone switches on the stages it builds.
+components:
+  differ: fake
+  embedder: fake
+  monitor_index: fake
+  reranker: fake
+  calibrator: fake
+  story_clusterer: fake
+  sent_state: fake
+  doc_index: fake
+  judge: fake
+
+latency:
+  stopwatch: live            # live | fixed (fixed is for tests)
+  fixed_s: 0.01
+
+embed:
+  model: intfloat/e5-small-v2
+  dim: 384
+  batch_size: 64
+  max_vectors_per_change: 3  # title + lead, then further chunks (context doc 11.3)
+  chunk_words: 120
+
+match:
+  top_k: 50                  # sets the cross-encoder pairs per change, push's main cost
+  min_score: 0.2             # placeholder for the fake embedder; tuned on dev monitors in M2
+
+rerank:
+  model: cross-encoder/ms-marco-MiniLM-L-6-v2
+  batch_size: 64
+  tau: 0.5                   # placeholder; chosen on dev monitors in M2
+
+stories:
+  window_hours: 48
+  near_copy_similarity: 0.8
+  cluster_similarity: 0.5
+
+state:
+  ttl_days: 30
+
+judge:
+  model: claude-haiku-5-5
+  escalation_model: claude-sonnet-5-6
+  prompt_version: fake-1
+  effort: low
+  escalate_between: [0.4, 0.7]
+  timely_days: 7
+
+pull:                        # follows Exa Monitors v2 (context doc 15)
+  interval_minutes: 60
+  lookback_periods: 2
+  min_lookback_hours: 48
+  first_run_candidates: 10
+  later_run_candidates: 40
+  max_judged_per_run: 10
+
+eval:
+  dev_fraction: 0.4
+  bootstrap_samples: 1000
+  confidence: 0.95
+
+prices:                      # USD (D-007)
+  search: 0.0005             # assumption; retrieval only, judging is charged separately
+  search_sweep: [0.00001, 0.0001, 0.0005, 0.002, 0.004, 0.007]
+  pull_run_all_in: 0.002     # Exa Monitors list price per run, a reference line only
+  embed_passage: 1.5e-7      # assumption: 1k passages/s on a $0.526/h GPU
+  ce_pair: 1.5e-7            # assumption: 1k pairs/s on the same GPU
+  ann_lookup: 1.4e-8         # assumption: 1 ms of a $0.05/h vCPU
+  judge_per_mtok:
+    claude-haiku-5-5: {input: 0.10, output: 0.50}
+    claude-sonnet-5-6: {input: 2.00, output: 10.00}

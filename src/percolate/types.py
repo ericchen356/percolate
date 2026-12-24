@@ -38,6 +38,7 @@ class PageVersion(Record):
     published: UtcDatetime | None
     title: str
     text: str
+    key: str | None = None  # short name that fixture labels use
 
 
 class ChangeEvent(Record):
