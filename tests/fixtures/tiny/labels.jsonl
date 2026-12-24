@@ -1,0 +1,156 @@
+{"monitor_id": "china-earthquakes", "page": "cc-048", "label": "positive", "story": "gansu-quake", "update": 0, "note": "39 dead"}
+{"monitor_id": "china-earthquakes", "page": "cc-110", "label": "positive", "story": "gansu-quake", "update": 1, "note": "toll rises to 62"}
+{"monitor_id": "china-earthquakes", "page": "cc-162", "label": "positive", "story": "gansu-quake", "update": 1, "note": "same toll of 62"}
+{"monitor_id": "india-mine-accidents", "page": "cc-102", "label": "positive", "story": "bengal-mine", "update": 0, "note": "51-57 trapped"}
+{"monitor_id": "india-mine-accidents", "page": "cc-143", "label": "positive", "story": "bengal-mine", "update": 1, "note": "first body recovered, 10-12 more hours needed"}
+{"monitor_id": "india-mine-accidents", "page": "cc-253", "label": "negative", "note": "deadly industrial blast, but a Serbian factory"}
+{"monitor_id": "india-child-law", "page": "cc-043", "label": "positive", "story": "child-care-bill", "update": 0, "note": "draft bill"}
+{"monitor_id": "india-child-law", "page": "cc-201", "label": "positive", "story": "child-care-bill", "update": 0, "note": "same draft bill, reworded"}
+{"monitor_id": "india-child-law", "page": "cc-256", "label": "positive", "story": "child-care-bill", "update": 1, "note": "new detail: care homes must register themselves"}
+{"monitor_id": "india-child-law", "page": "cc-318", "label": "negative", "note": "foster care, but Singapore"}
+{"monitor_id": "gujarat-police-shootings", "page": "cc-051", "label": "positive", "story": "gujarat-drug-suspects", "update": 0}
+{"monitor_id": "gujarat-police-shootings", "page": "cc-202", "label": "positive", "story": "gujarat-drug-suspects", "update": 0, "note": "same shootings, other outlet"}
+{"monitor_id": "india-us-trade", "page": "cc-168", "label": "positive", "story": "india-us-deal", "update": 0, "note": "deal expected"}
+{"monitor_id": "india-us-trade", "page": "cc-197", "label": "positive", "story": "india-us-deal", "update": 0, "note": "deal close, before signing"}
+{"monitor_id": "india-us-trade", "page": "cc-293", "label": "positive", "story": "india-us-deal", "update": 1, "note": "minister defends the agreement's terms"}
+{"monitor_id": "india-us-trade", "page": "cc-309", "label": "positive", "story": "india-us-deal", "update": 1, "note": "deal signed"}
+{"monitor_id": "india-us-trade", "page": "cc-084", "label": "negative", "note": "India trade talks, but with the UK"}
+{"monitor_id": "india-us-trade", "page": "cc-057", "label": "negative", "note": "US trade deal, but with Vietnam"}
+{"monitor_id": "india-us-trade", "page": "cc-368", "label": "negative", "note": "Indian trade deal, but with the EU"}
+{"monitor_id": "india-uk-trade", "page": "cc-084", "label": "positive", "story": "modi-burnham", "update": 0}
+{"monitor_id": "india-uk-trade", "page": "cc-118", "label": "positive", "story": "modi-burnham", "update": 0, "note": "same meeting, other outlet"}
+{"monitor_id": "india-uk-trade", "page": "cc-168", "label": "negative", "note": "India trade deal, but with the US"}
+{"monitor_id": "maharashtra-drought", "page": "cc-222", "label": "positive", "story": "drought-package", "update": 0, "note": "state asks for Rs 15,000 crore"}
+{"monitor_id": "maharashtra-drought", "page": "cc-358", "label": "positive", "story": "drought-package", "update": 1, "note": "Rs 57,000 crore package announced"}
+{"monitor_id": "maharashtra-drought", "page": "cc-246", "label": "positive", "story": "koyna-water", "update": 0, "note": "no water for Karnataka"}
+{"monitor_id": "maharashtra-drought", "page": "cc-321", "label": "negative", "note": "Maharashtra, but stray dogs"}
+{"monitor_id": "eu-russia-sanctions", "page": "cc-137", "label": "positive", "story": "disinformation-sanctions", "update": 0}
+{"monitor_id": "eu-russia-sanctions", "page": "cc-238", "label": "positive", "story": "disinformation-sanctions", "update": 0, "note": "same sanctions, plus Iranian names"}
+{"monitor_id": "eu-russia-sanctions", "page": "cc-373", "label": "negative", "note": "parliament debates pressure, no new sanctions"}
+{"monitor_id": "russia-eu-envoys", "page": "cc-120", "label": "positive", "story": "envoy-summoned", "update": 0}
+{"monitor_id": "russia-eu-envoys", "page": "cc-278", "label": "positive", "story": "envoy-summoned", "update": 0, "note": "same event, gives the reason"}
+{"monitor_id": "russia-eu-envoys", "page": "cc-137", "label": "negative", "note": "EU sanctions, no envoy summoned"}
+{"monitor_id": "russian-frozen-assets", "page": "cc-278", "label": "positive", "story": "frozen-asset-plan", "update": 0}
+{"monitor_id": "russian-frozen-assets", "page": "cc-137", "label": "negative", "note": "freezes assets of listed people, does not use them for Ukraine"}
+{"monitor_id": "ukraine-ceasefire", "page": "cc-125", "label": "positive", "story": "holiday-ceasefire", "update": 0}
+{"monitor_id": "ukraine-ceasefire", "page": "cc-130", "label": "negative", "note": "security guarantees, no ceasefire"}
+{"monitor_id": "ukraine-ceasefire", "page": "cc-181", "label": "negative", "note": "attacks, no ceasefire"}
+{"monitor_id": "hormuz-shipping", "page": "cc-194", "label": "positive", "story": "tanker-mines", "update": 0}
+{"monitor_id": "hormuz-shipping", "page": "cc-140", "label": "negative", "note": "Iran tensions, no ships"}
+{"monitor_id": "october-7-inquiry", "page": "cc-095", "label": "positive", "story": "state-inquiry", "update": 0}
+{"monitor_id": "october-7-inquiry", "page": "cc-053", "label": "negative", "note": "new Israeli government, no inquiry"}
+{"monitor_id": "apple-patent-rulings", "page": "cc-271", "label": "positive", "story": "masimo-appeal", "update": 0}
+{"monitor_id": "apple-patent-rulings", "page": "cc-273", "label": "negative", "note": "Apple Watch feature delay, no court"}
+{"monitor_id": "apple-watch-features", "page": "cc-273", "label": "positive", "story": "siri-recap-delay", "update": 0}
+{"monitor_id": "apple-watch-features", "page": "cc-271", "label": "negative", "note": "Apple Watch patent ruling, no feature news"}
+{"monitor_id": "school-religion-rulings", "page": "cc-208", "label": "positive", "story": "ten-commandments", "update": 0}
+{"monitor_id": "school-religion-rulings", "page": "cc-213", "label": "positive", "story": "ten-commandments", "update": 0, "note": "same agency copy on another site"}
+{"monitor_id": "airline-distress", "page": "cc-289", "label": "positive", "story": "toki-air", "update": 0}
+{"monitor_id": "airline-distress", "page": "cc-308", "label": "positive", "story": "spicejet-suspension", "update": 0}
+{"monitor_id": "airline-distress", "page": "cc-097", "label": "negative", "note": "one day of cancellations from an IT outage"}
+{"monitor_id": "platform-outages", "page": "cc-097", "label": "positive", "story": "azure-outage", "update": 0, "note": "reported through IndiGo's share price"}
+{"monitor_id": "platform-outages", "page": "cc-092", "label": "positive", "story": "social-outage", "update": 0}
+{"monitor_id": "platform-outages", "page": "cc-258", "label": "negative", "note": "cyberattack on government sites"}
+{"monitor_id": "platform-outages", "page": "hw-nimbus-down", "label": "negative", "note": "outage of another company"}
+{"monitor_id": "air-india-crash", "page": "cc-301", "label": "positive", "story": "sealed-report", "update": 0}
+{"monitor_id": "ai-valuations", "page": "cc-206", "label": "positive", "story": "perplexity-valuation", "update": 0}
+{"monitor_id": "ai-valuations", "page": "cc-247", "label": "negative", "note": "market commentary on Nvidia"}
+{"monitor_id": "ai-valuations", "page": "cc-407", "label": "negative", "note": "daily share price of a listed company"}
+{"monitor_id": "analyst-downgrades", "page": "cc-119", "label": "positive", "story": "costco-downgrade", "update": 0}
+{"monitor_id": "analyst-downgrades", "page": "cc-123", "label": "positive", "story": "ferrari-downgrade", "update": 0}
+{"monitor_id": "analyst-downgrades", "page": "cc-307", "label": "positive", "story": "adobe-downgrade", "update": 0}
+{"monitor_id": "analyst-downgrades", "page": "cc-139", "label": "negative", "note": "an upgrade"}
+{"monitor_id": "analyst-downgrades", "page": "cc-396", "label": "negative", "note": "price fall and lower targets, no rating change"}
+{"monitor_id": "analyst-initiations", "page": "cc-128", "label": "positive", "story": "millicom-coverage", "update": 0}
+{"monitor_id": "analyst-initiations", "page": "cc-134", "label": "positive", "story": "intuitive-coverage", "update": 0}
+{"monitor_id": "analyst-initiations", "page": "cc-139", "label": "negative", "note": "an upgrade of a stock already covered"}
+{"monitor_id": "jaguars-results", "page": "cc-261", "label": "positive", "story": "jaguars-steelers", "update": 0}
+{"monitor_id": "jaguars-results", "page": "cc-397", "label": "positive", "story": "jaguars-steelers", "update": 0, "note": "same result, later analysis"}
+{"monitor_id": "jaguars-results", "page": "cc-212", "label": "negative", "note": "roster move before the game"}
+{"monitor_id": "buffalo-shooting-trial", "page": "cc-231", "label": "positive", "story": "gendron-trial", "update": 0, "note": "second week, evidence from the home"}
+{"monitor_id": "buffalo-shooting-trial", "page": "cc-332", "label": "negative", "note": "stale: reports the trial's opening after the second week began"}
+{"monitor_id": "africa-lgbtq-laws", "page": "cc-313", "label": "positive", "story": "ghana-bill", "update": 0}
+{"monitor_id": "africa-lgbtq-laws", "page": "cc-315", "label": "positive", "story": "ghana-bill", "update": 0, "note": "same vote; the outlets disagree on second or third time"}
+{"monitor_id": "africa-lgbtq-laws", "page": "cc-319", "label": "negative", "note": "same-sex marriage ruling in Japan"}
+{"monitor_id": "serbia-plant-blast", "page": "cc-253", "label": "positive", "story": "baric-blast", "update": 0, "note": "14 killed"}
+{"monitor_id": "serbia-plant-blast", "page": "cc-375", "label": "positive", "story": "baric-blast", "update": 1, "note": "search for three missing people"}
+{"monitor_id": "serbia-plant-blast", "page": "cc-298", "label": "negative", "note": "explosion in Pakistan"}
+{"monitor_id": "oil-gas-asset-sales", "page": "cc-039", "label": "positive", "story": "bp-north-sea", "update": 0}
+{"monitor_id": "oil-gas-asset-sales", "page": "cc-174", "label": "negative", "note": "Exxon becomes operator of a block, no sale stated"}
+{"monitor_id": "data-centre-capacity", "page": "cc-070", "label": "positive", "story": "black-box-order", "update": 0}
+{"monitor_id": "data-centre-capacity", "page": "cc-287", "label": "positive", "story": "edb-aws", "update": 0}
+{"monitor_id": "obesity-drug-trials", "page": "cc-112", "label": "positive", "story": "asc30-39-trial", "update": 0}
+{"monitor_id": "obesity-drug-trials", "page": "cc-101", "label": "negative", "note": "phase 1 trial of a cancer drug"}
+{"monitor_id": "obesity-drug-trials", "page": "cc-310", "label": "negative", "note": "trial of a hair-loss drug"}
+{"monitor_id": "ai-risk-guidance", "page": "cc-184", "label": "positive", "story": "nist-rmf-2", "update": 0}
+{"monitor_id": "ai-risk-guidance", "page": "cc-187", "label": "negative", "note": "stale: the report is from October 15"}
+{"monitor_id": "government-cyberattacks", "page": "cc-258", "label": "positive", "story": "us-sites-attack", "update": 0}
+{"monitor_id": "government-cyberattacks", "page": "cc-238", "label": "negative", "note": "sanctions for earlier attacks"}
+{"monitor_id": "government-cyberattacks", "page": "cc-199", "label": "negative", "note": "online fraud against individuals"}
+{"monitor_id": "pakistan-attacks", "page": "cc-104", "label": "positive", "story": "bajaur-polio", "update": 0}
+{"monitor_id": "pakistan-attacks", "page": "cc-298", "label": "positive", "story": "akri-blast", "update": 0}
+{"monitor_id": "us-shutdown", "page": "cc-082", "label": "positive", "story": "march-funding-bill", "update": 0}
+{"monitor_id": "us-shutdown", "page": "cc-339", "label": "negative", "note": "Senate majority, no funding news"}
+{"monitor_id": "fed-governor-cook", "page": "cc-077", "label": "positive", "story": "white-house-hearing", "update": 0}
+{"monitor_id": "fed-governor-cook", "page": "cc-109", "label": "positive", "story": "white-house-hearing", "update": 0, "note": "same hearing, in a newsletter"}
+{"monitor_id": "manipur-election", "page": "cc-004", "label": "positive", "story": "congress-applications", "update": 0}
+{"monitor_id": "manipur-election", "page": "cc-010", "label": "positive", "story": "congress-prepared", "update": 0}
+{"monitor_id": "manipur-election", "page": "cc-348", "label": "negative", "note": "Manipur rallies about territory status"}
+{"monitor_id": "manipur-election", "page": "cc-015", "label": "negative", "note": "Manipur road blockades in court"}
+{"monitor_id": "manipur-election", "page": "cc-244", "label": "negative", "note": "election talks in Uttar Pradesh"}
+{"monitor_id": "executive-changes", "page": "cc-023", "label": "positive", "story": "cushman-hong-kong", "update": 0}
+{"monitor_id": "executive-changes", "page": "cc-282", "label": "positive", "story": "bmw-design-chief", "update": 0}
+{"monitor_id": "executive-changes", "page": "hw-tamsin-exit", "label": "positive", "story": "tamsin-ceo", "update": 0}
+{"monitor_id": "executive-changes", "page": "hw-tamsin-successor", "label": "positive", "story": "tamsin-ceo", "update": 1}
+{"monitor_id": "executive-changes", "page": "cc-328", "label": "negative", "note": "president of a political party"}
+{"monitor_id": "executive-changes", "page": "cc-149", "label": "negative", "note": "football coach"}
+{"monitor_id": "battery-funding", "page": "hw-corvane-first", "label": "positive", "story": "corvane-series-b", "update": 0}
+{"monitor_id": "battery-funding", "page": "hw-corvane-redelivered", "label": "positive", "story": "corvane-series-b", "update": 0, "note": "same change delivered twice"}
+{"monitor_id": "battery-funding", "page": "hw-corvane-copy", "label": "positive", "story": "corvane-series-b", "update": 0, "note": "near-copy"}
+{"monitor_id": "battery-funding", "page": "hw-corvane-reworded", "label": "positive", "story": "corvane-series-b", "update": 0, "note": "same story in other words"}
+{"monitor_id": "battery-funding", "page": "hw-corvane-typo-fix", "label": "negative", "note": "only a typo changed"}
+{"monitor_id": "battery-funding", "page": "hw-corvane-number-edit", "label": "positive", "story": "corvane-series-b", "update": 1, "note": "$20M becomes $30M"}
+{"monitor_id": "battery-funding", "page": "hw-corvane-loan", "label": "positive", "story": "corvane-series-b", "update": 2, "note": "new $45M loan"}
+{"monitor_id": "battery-funding", "page": "hw-lithos-round", "label": "positive", "story": "lithos-round", "update": 0, "note": "paraphrase: never says battery startup"}
+{"monitor_id": "battery-funding", "page": "hw-battery-court", "label": "negative", "note": "same words, other topic"}
+{"monitor_id": "battery-funding", "page": "hw-battery-advert", "label": "negative", "note": "advert, not legitimate news"}
+{"monitor_id": "battery-funding", "page": "hw-amperly-old", "label": "negative", "note": "stale: published in October"}
+{"monitor_id": "customer-data-breaches", "page": "hw-northwick-first", "label": "positive", "story": "northwick-breach", "update": 0}
+{"monitor_id": "customer-data-breaches", "page": "hw-northwick-reworded", "label": "positive", "story": "northwick-breach", "update": 0, "note": "same story in other words"}
+{"monitor_id": "customer-data-breaches", "page": "hw-northwick-larger", "label": "positive", "story": "northwick-breach", "update": 1, "note": "1.2M becomes 3.4M"}
+{"monitor_id": "customer-data-breaches", "page": "hw-contract-breach", "label": "negative", "note": "same words, other topic"}
+{"monitor_id": "customer-data-breaches", "page": "hw-northwick-branches", "label": "negative", "note": "same bank, other topic"}
+{"monitor_id": "fire-risk-recalls", "page": "hw-brindle-first", "label": "positive", "story": "brindle-heaters", "update": 0}
+{"monitor_id": "fire-risk-recalls", "page": "hw-brindle-copy", "label": "positive", "story": "brindle-heaters", "update": 0, "note": "near-copy"}
+{"monitor_id": "fire-risk-recalls", "page": "hw-brindle-wider", "label": "positive", "story": "brindle-heaters", "update": 1, "note": "40,000 becomes 95,000"}
+{"monitor_id": "fire-risk-recalls", "page": "hw-mayor-recall", "label": "negative", "note": "same words, other topic"}
+{"monitor_id": "fire-risk-recalls", "page": "cc-384", "label": "negative", "note": "house fire, no new recall"}
+{"monitor_id": "tamsin-leadership", "page": "hw-tamsin-exit", "label": "positive", "story": "tamsin-ceo", "update": 0}
+{"monitor_id": "tamsin-leadership", "page": "hw-tamsin-successor", "label": "positive", "story": "tamsin-ceo", "update": 1}
+{"monitor_id": "tamsin-leadership", "page": "hw-tamsin-product", "label": "negative", "note": "product launch"}
+{"monitor_id": "robotics-acquisitions", "page": "hw-halden-offer", "label": "positive", "story": "halden-orrin", "update": 0}
+{"monitor_id": "robotics-acquisitions", "page": "hw-halden-review", "label": "positive", "story": "halden-orrin", "update": 1}
+{"monitor_id": "robotics-acquisitions", "page": "hw-robotics-club", "label": "negative", "note": "same words, other topic"}
+{"monitor_id": "quillbase-pricing", "page": "hw-quillbase-pricing", "label": "negative", "note": "first sight of the page, nothing changed"}
+{"monitor_id": "quillbase-pricing", "page": "hw-quillbase-price-rise", "label": "positive", "story": "quillbase-plans", "update": 0, "note": "$49 becomes $59"}
+{"monitor_id": "quillbase-pricing", "page": "hw-quillbase-free-ends", "label": "positive", "story": "quillbase-plans", "update": 1}
+{"monitor_id": "quillbase-pricing", "page": "hw-quillbase-feature", "label": "negative", "note": "new feature, no price change"}
+{"monitor_id": "software-layoffs", "page": "hw-brightmere-cuts", "label": "positive", "story": "brightmere-cuts", "update": 0}
+{"monitor_id": "software-layoffs", "page": "hw-quillbase-cuts", "label": "positive", "story": "quillbase-cuts", "update": 0}
+{"monitor_id": "software-layoffs", "page": "hw-farm-layoff", "label": "negative", "note": "same words, other topic"}
+{"monitor_id": "nimbus-relay-outages", "page": "hw-nimbus-ok", "label": "negative", "note": "all systems operational"}
+{"monitor_id": "nimbus-relay-outages", "page": "hw-nimbus-down", "label": "positive", "story": "nimbus-eu", "update": 0}
+{"monitor_id": "nimbus-relay-outages", "page": "hw-nimbus-fixed", "label": "positive", "story": "nimbus-eu", "update": 1}
+{"monitor_id": "nimbus-relay-outages", "page": "hw-nimbus-maintenance", "label": "negative", "note": "planned work, no outage"}
+{"monitor_id": "open-weight-models", "page": "hw-larkspur-release", "label": "positive", "story": "larkspur-7b", "update": 0}
+{"monitor_id": "open-weight-models", "page": "hw-larkspur-licence", "label": "positive", "story": "larkspur-7b", "update": 1, "note": "licence becomes research only"}
+{"monitor_id": "open-weight-models", "page": "hw-larkspur-fashion", "label": "negative", "note": "same words, other topic"}
+{"monitor_id": "ferrostack-vulnerabilities", "page": "hw-ferrostack-advisory", "label": "positive", "story": "ferrostack-login", "update": 0}
+{"monitor_id": "ferrostack-vulnerabilities", "page": "hw-ferrostack-exploited", "label": "positive", "story": "ferrostack-login", "update": 1, "note": "now used in attacks"}
+{"monitor_id": "ferrostack-vulnerabilities", "page": "hw-ferrostack-release", "label": "negative", "note": "new version, no vulnerability"}
+{"monitor_id": "migraine-drugs", "page": "hw-veltrigan-approved", "label": "positive", "story": "veltrigan", "update": 0}
+{"monitor_id": "migraine-drugs", "page": "hw-veltrigan-price", "label": "positive", "story": "veltrigan", "update": 1}
+{"monitor_id": "migraine-drugs", "page": "hw-migraine-app", "label": "negative", "note": "app, not a drug"}
+{"monitor_id": "marlow-bridge-opening", "page": "hw-marlow-delay", "label": "positive", "story": "marlow-opening", "update": 0}
+{"monitor_id": "marlow-bridge-opening", "page": "hw-marlow-later", "label": "positive", "story": "marlow-opening", "update": 1}
+{"monitor_id": "marlow-bridge-opening", "page": "hw-marlow-bakery", "label": "negative", "note": "same words, other topic"}

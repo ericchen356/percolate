@@ -1,17 +1,14 @@
 # Status
 
-- **Milestone:** M0 Harness. Plan: `docs/plans/M0.md`. Built and reviewed. It closes when Eric approves the fixture labels.
+- **Milestone:** M0 Harness is closed. Plan: `docs/plans/M0.md`. M1 Pull path is next and has no plan yet.
 - **Done:** tooling `52890d2`; contracts, clock, IDs, architecture tests `2623000`; config, ledger, fakes `a71ce88`; paths and replay `1b9205a`; scoring and cost `e148d60`; CLI `3bce9eb`; fixture `47f3b28`; review fixes `3cb956a` and the commit after it. Verifier, reviewer and eval-auditor pass, each on its second round. Every stage is a fake, so no number from M0 is a result.
-- **In progress:** `tests/fixtures/tiny/labels.jsonl` is a draft and is not committed.
-- **Next:**
-  1. Eric reviews the labels. Then commit them.
-  2. M1 Pull path: plan with `/milestone M1` in a fresh session.
+- **In progress:** nothing.
+- **Next:** plan M1 with `/milestone M1` in a fresh context. Scope: `docs/AGENT_WORKFLOW.md` §5. Start with the M1 items under "Known limits".
 - **How to verify:** `/prove`. Last result PASS: `check.sh` ALL PASSED, invariants PASS, two replays with identical alert IDs, replay in about 2 s.
 
 ## Open questions for Eric
 
-- Labels: approve, or list changes. The close calls are cc-332 and cc-187 (labelled stale), cc-174 (Exxon becomes operator of a block, labelled "not a sale") and cc-293 (a minister defends the India-US deal, labelled as the same news as the signing).
-- D-018: pull also gets the example headlines and push's similarity cut. D-019: the judge is told when a change is an edit. Both were chosen during the build. Keep them?
+None. He accepted the labels, D-018 and D-019 on 2026-12-23.
 
 ## Contract requests
 
@@ -29,6 +26,7 @@ None.
 - `compare` prints no dev recall, so there is nothing safe to tune against yet.
 
 **Before any E1 or E2 number**
+- A person checks the fixture labels row by row. They were accepted as drafted.
 - Pull's last run is free, including gate and judge work on changes inside the window. On a two-day replay this makes a daily break-even price about 10 times too high. Favours pull.
 - Pull gets one run after the last event, so pages over the cap at that point are lost. Pages already seen also use up the 40 search slots. Both favour push on busy monitors.
 - Near-copies count towards pull's cap of 10 although they need no judge call. Slightly favours push.

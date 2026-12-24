@@ -1,4 +1,4 @@
-"""Hand-checked ground truth for a fixture. Only eval/ and tests/ may read it."""
+"""Ground truth for a fixture. Only eval/ and tests/ may read it."""
 
 from pathlib import Path
 from typing import Literal
