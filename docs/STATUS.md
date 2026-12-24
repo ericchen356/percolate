@@ -1,16 +1,17 @@
 # Status
 
 - **Milestone:** M1 Pull path is closed. Plan: `docs/plans/M1.md`. M0 is closed.
-- **Done:** slices 1-6 up to `bb293ee`; `judge-check` `918fce9`; Windows support `1b04ec6`; judge on and prompt frozen as `judge-1` `c0008b6`; generator and warm-up `b166961`; measurements `af8a356`; review fixes `58bd595`. All of it is on `main`. Nothing is pushed.
-- **In progress:** nothing.
-- **Next:** plan M2 with `/milestone M2` in a fresh context: monitor index, cross-encoder, calibration, `eval/report.py`, the 2k-monitor slice and E1. Start with the list "Before any E1 or E2 number".
+- **Done:** slices 1-6 up to `bb293ee`; `judge-check` `918fce9`; Windows support `1b04ec6`; judge on and prompt frozen as `judge-1` `c0008b6`; generator and warm-up `b166961`; measurements `af8a356`; review fixes `58bd595`. All of it is on `main`, and pushed up to `53daac4`.
+- **In progress:** the plan for the push path and E1, `docs/plans/M2.md`. It waits for approval. No code yet.
+- **Next:** once approved, log D-024 to D-029, then slice 1 (contracts) on `main`. The tracks start after slice 4.
 - **How to verify:** `/prove`. Last result PASS: `check.sh` ALL PASSED, invariants PASS, the same 278 alert IDs in four runs, no live calls. Verifier, reviewer and eval-auditor pass, the auditor on its second round.
 - **Checkouts:** the main session works on `main` in the main checkout. In M2 each track gets its own worktree on `track/<name>` (`docs/AGENT_WORKFLOW.md` §7), once the M2 plan is approved and its contracts are on `main`.
 - **Machines:** a cached replay takes about 100 s on the Windows machine and needs Git Bash. The judge cache is in `.cache/` and is not in git: a machine without it pays about $1.60 for a full run (use `--warm-up`). The key goes in `.env`; the first one expires on 2027-01-22.
 
 ## Open questions for Eric
 
-None.
+- Approve the plan: spend of up to $40, D-024 to D-029, contract changes, two tracks or one session.
+- Check the 156 fixture labels before the calibrator is fitted (slice 9).
 
 ## Contract requests
 
