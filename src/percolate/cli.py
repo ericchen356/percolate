@@ -3,6 +3,7 @@
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -16,7 +17,9 @@ from percolate import ids, ledger, rundir, runner
 from percolate import invariants as run_invariants
 from percolate.config import DEFAULT_CONFIG, FAKES, ROOT, load_config
 from percolate.eval import compare as comparing
+from percolate.eval import fit as fitting
 from percolate.eval import judge_check as checking
+from percolate.eval import label_sheet as sheets
 from percolate.eval.labels import load_labels
 from percolate.eval.split import freeze_split as freezing
 from percolate.eval.split import load_split
@@ -85,6 +88,10 @@ def replay(
     ),
     out: Annotated[Path, typer.Option(help="Run directory to write.")] = Path("runs/dev"),
     config_file: Annotated[Path, typer.Option("--config")] = DEFAULT_CONFIG,
+    overlay: Annotated[
+        list[Path] | None,
+        typer.Option(help="YAML that replaces single values of the config. Can be repeated."),
+    ] = None,
     fakes: Annotated[
         bool, typer.Option("--fakes", help="Use a fake for every stage: no key, no models.")
     ] = False,
@@ -93,7 +100,8 @@ def replay(
     ] = False,
 ) -> None:
     """Replay a fixture on the simulated clock and write a run directory."""
-    config = load_config(config_file, overlay=FAKES if fakes else None)
+    overlays = [*([FAKES] if fakes else []), *(overlay or [])]
+    config = load_config(config_file, overlay=overlays)
     relative = config.paths.fixtures / fixture
     folder = _fixture(relative)
     pages = load_pages(folder / "pages.jsonl")
@@ -154,12 +162,46 @@ def compare(
     misses: Annotated[
         bool, typer.Option(help="List labelled news without an alert, on dev monitors.")
     ] = False,
+    heldout: Annotated[
+        bool, typer.Option("--heldout", help="Score the held-out monitors. Not while tuning.")
+    ] = False,
 ) -> None:
-    """Print the push-vs-pull table."""
-    reports = [
-        comparing.report(_load(run), search_price=search_price, show_misses=misses) for run in runs
-    ]
+    """Print the push-vs-pull table. Recall and precision are those of the dev monitors."""
+    options = {"search_price": search_price, "show_misses": misses}
+    side = "heldout" if heldout else "dev"
+    reports = [comparing.report(_load(run), side=side, **options) for run in runs]
     typer.echo("\n\n".join(reports))
+
+
+@app.command()
+def calibrate(
+    run: Annotated[Path, typer.Argument(help="A run of all paths made with rerank.tau 0.")],
+    scorer: Annotated[
+        str, typer.Option(help="Fit the gate for this scorer: cross_encoder or similarity.")
+    ] = "cross_encoder",
+    write: Annotated[
+        bool, typer.Option("--write", help="Write the curve to configs/calibration/.")
+    ] = False,
+) -> None:
+    """Fit the calibrator and choose tau, on dev monitors only."""
+    loaded = _load(run)
+    config = loaded.config
+    rerank = config.rerank.model_copy(update={"scorer": scorer})
+    loaded = replace(loaded, config=config.model_copy(update={"rerank": rerank}))
+    target = config.rerank.recall_target
+    try:
+        data = fitting.collect(loaded)
+        fitted = fitting.fit(data, loaded, target)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+    typer.echo(fitting.report(data, fitted, target))
+    if write:
+        path = ROOT / config.rerank.calibration.parent / f"{scorer}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = fitted.model_dump_json(indent=2) + "\n"
+        path.write_text(text, encoding="utf-8", newline="\n")
+        typer.echo(f"-> {path.relative_to(ROOT)}. Now set rerank.tau to {fitted.tau}.")
 
 
 @app.command()
@@ -205,6 +247,9 @@ def judge(
     if monitor not in monitors or page not in known:
         typer.echo(f"no such monitor or page in {folder}", err=True)
         raise typer.Exit(2)
+    types = {m: monitors[m].mtype for m in monitors}
+    if load_split(folder, types, config.eval.dev_fraction, config.seed)[monitor] == "heldout":
+        typer.echo(f"warning: {monitor} is held out. Do not tune anything on this.", err=True)
     with _model_errors():
         verdict = runner.judge(pages, config, monitors[monitor], known[page], tuple(sent or ()))
     if verdict is None:
@@ -258,6 +303,16 @@ def judge_check(
         typer.echo("no labelled rows for these monitors")
         return
     typer.echo(checking.report(rows, config.prices, show_all=show_all))
+
+
+@app.command("label-sheet")
+def label_sheet(
+    run: Annotated[Path, typer.Argument(help="A run made with rerank.tau 0.")],
+    out: Annotated[Path, typer.Option(help="Folder for the two sheets.")] = Path("runs"),
+) -> None:
+    """Write the fixture's labels as text for a person to check. Prints no label."""
+    for path in sheets.write(_load(run), out):
+        typer.echo(f"-> {path}")
 
 
 @app.command("generate-monitors")

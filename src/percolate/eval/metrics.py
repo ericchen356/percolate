@@ -30,6 +30,25 @@ class Scores:
     precision: Ratio  # share of alerts that cite a positive page
     duplicates: int  # further alerts for a unit that already had one
     missed: list[Unit]
+    found: set[Unit]
+    by_monitor: dict[str, tuple[int, int]]  # news found and news wanted, per scored monitor
+
+
+@dataclass(frozen=True)
+class Difference:
+    value: float
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class Agreement:
+    """Stories alerted per monitor, on two paths. It is not recall: a wrong alert of one path
+    counts against the other."""
+
+    both: int
+    only_first: int
+    only_second: int
 
 
 def score(
@@ -93,7 +112,36 @@ def score(
         precision=ratio(sum(correct.values()), sum(sent.values()), 2),
         duplicates=duplicates,
         missed=sorted(wanted - found),
+        found=found,
+        by_monitor={
+            m: (int(row[0]), int(row[1])) for m, row in zip(order, per_monitor, strict=True)
+        },
     )
+
+
+def recall_difference(
+    first: Scores, second: Scores, *, bootstrap_samples: int, confidence: float, seed: int
+) -> Difference | None:
+    """Recall of the first minus the second, on the same monitors. Each bootstrap sample takes
+    the same monitors for both, so the interval is much narrower than two separate ones."""
+    order = sorted(first.by_monitor)
+    if order != sorted(second.by_monitor):
+        raise ValueError("the two paths were scored on different monitors")
+    table = np.array([[*first.by_monitor[m], second.by_monitor[m][0]] for m in order])
+    if not len(order) or not table[:, 1].sum():
+        return None
+    rng = np.random.default_rng(seed)
+    totals = table[rng.integers(0, len(order), (bootstrap_samples, len(order)))].sum(axis=1)
+    totals = totals[totals[:, 1] > 0]
+    tail = (1 - confidence) / 2
+    low, high = np.quantile((totals[:, 0] - totals[:, 2]) / totals[:, 1], [tail, 1 - tail])
+    hits, wanted, others = table.sum(axis=0)
+    return Difference(float((hits - others) / wanted), float(low), float(high))
+
+
+def agreement(first: Sequence[Alert], second: Sequence[Alert]) -> Agreement:
+    a, b = ({(alert.monitor_id, alert.story_id) for alert in side} for side in (first, second))
+    return Agreement(len(a & b), len(a - b), len(b - a))
 
 
 def percentiles(values: Sequence[float]) -> tuple[float, float] | None:

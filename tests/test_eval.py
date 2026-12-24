@@ -183,10 +183,10 @@ def cells(report: str, name: str) -> list[str]:
 
 
 def test_report_reprices_without_a_rerun(run):
-    base = compare.report(run)
-    dearer = compare.report(run, search_price=0.05)
+    base = compare.report(run, side="heldout")
+    dearer = compare.report(run, search_price=0.05, side="heldout")
     assert "FAKE COMPONENTS" in base
-    assert cells(base, "recall (held-out)")[0] == "1.00"
+    assert cells(base, "recall (heldout)")[0] == "1.00"
     assert cells(base, "cost: total")[0] == cells(dearer, "cost: total")[0]  # push
     searches = int(cells(base, "ops: search")[1])
     assert cells(dearer, "cost: search")[1] == f"${searches * 0.05:.6f}"
@@ -201,6 +201,72 @@ def test_report_states_its_scope_and_never_lists_heldout_misses(run):
     split = split_monitors({m: "push" for m in ("acme-funding", "acme-2", "quakes")}, 0.1, 7)
     assert set(split.values()) == {"heldout"}
     assert "acme-funding" not in text and "acme-2" not in text
+
+
+def test_dev_monitors_are_scored_unless_heldout_ones_are_asked_for(run):
+    assert "recall (dev)" in compare.report(run) and "heldout" not in compare.report(run)
+    text = compare.report(run, side="heldout")
+    assert "against pull: +0.00 [+0.00, +0.00]" in text  # both found all
+
+
+def test_a_paired_difference_is_narrower_than_two_intervals():
+    options = {"bootstrap_samples": 500, "confidence": 0.95, "seed": 1}
+    monitors = [f"m{i}" for i in range(20)]
+    labels = [label(m, f"{m}-e{i}", f"s{i}") for m in monitors for i in range(3)]
+    hard = monitors[:8]  # both paths miss most news of these monitors
+    second = [alert(m, f"{m}-e{i}") for m in monitors for i in range(1 if m in hard else 3)]
+    first = second[:-1]  # and the first path misses one more
+    a, b = (metrics.score(x, labels, monitors, **options) for x in (first, second))
+    found = metrics.recall_difference(a, b, **options)
+    assert found is not None and found.value == pytest.approx(-1 / 60)
+    assert found.low <= found.value <= found.high <= 0
+    assert a.recall.low is not None and a.recall.high is not None
+    assert found.high - found.low < (a.recall.high - a.recall.low) / 3
+    with pytest.raises(ValueError, match="different monitors"):
+        other = metrics.score(second, labels, monitors[1:], **options)
+        metrics.recall_difference(a, other, **options)
+    assert (
+        metrics.recall_difference(*[metrics.score([], [], set(), **options)] * 2, **options) is None
+    )
+
+
+def test_agreement_counts_stories_in_both_directions():
+    def told(monitor_id, story):
+        return alert(monitor_id, "e").model_copy(update={"story_id": story})
+
+    first = [told("m1", "a"), told("m1", "a"), told("m1", "b"), told("m2", "a")]
+    second = [told("m1", "a"), told("m3", "a")]
+    assert metrics.agreement(first, second) == (metrics.Agreement(1, 2, 1))
+
+
+def test_costs_at_another_change_rate_leave_searches_alone():
+    ops = {"search": 10, "embed_passage": 3, "judge_in:claude-haiku-5-5": 100}
+    assert cost_model.at_change_rate(ops, 20) == {
+        "search": 10,
+        "embed_passage": 60,
+        "judge_in:claude-haiku-5-5": 2000,
+    }
+    assert cost_model.index_upkeep({"index_passage": 4}, PRICES) == 4 * PRICES.embed_passage
+
+
+def test_a_thinned_slice_also_shows_the_full_change_rate(run, tmp_path):
+    assert "full change rate" not in compare.report(run)
+    (tmp_path / "fixture/sampling.json").write_text('{"fraction": 0.05}', encoding="utf-8")
+    text = compare.report(run)
+    assert "at the full change rate (x20)" in text
+    assert "against pull_gated, at the full change rate" in text
+
+
+def test_a_sampled_path_gets_no_cost_and_no_break_even_price(tmp_path):
+    news = page("acme.example/news", 10, "Acme AI closes round", FUNDING)
+    monitors = [ACME, QUAKE, ACME.model_copy(update={"monitor_id": "acme-2"})]
+    config = fixed_config(pull={"ungated_sample": 1})
+    result = runner.replay([FILLER, news, END], monitors, config)
+    rundir.save(result, config, str(tmp_path), tmp_path / "run")
+    text = compare.report(rundir.load(tmp_path / "run"))
+    assert cells(text, "cost: total")[1] == cells(text, "ops: judge_call")[1] == "sample"
+    assert "against pull: not compared" in text
+    assert "on the 1 monitors that every path ran" in text
 
 
 def test_durations_are_readable():

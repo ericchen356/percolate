@@ -1,0 +1,101 @@
+"""Fitting the calibrator and choosing tau, on hand-made scores and on a small run."""
+
+import numpy as np
+import pytest
+from typer.testing import CliRunner
+from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
+
+from percolate import rundir, runner
+from percolate.cli import app
+from percolate.eval import fit
+from percolate.eval.fit import Data, Row
+from percolate.eval.labels import Label
+from percolate.push.calibrate import IsotonicCalibrator
+
+
+def rows(*entries):
+    """(monitor, score, news or None if the pair is not relevant)"""
+    return [Row(m, s, n is not None, (m, n, 0) if n else None) for m, s, n in entries]
+
+
+ROWS = rows(
+    ("a", 9.0, "s1"),
+    ("a", 8.0, "s1"),  # a second page of the same news
+    ("a", 7.0, None),
+    ("b", 6.0, "s2"),
+    ("b", 5.0, None),
+    ("b", 4.0, "s3"),
+    ("c", 3.0, None),
+    ("c", 2.0, "s4"),
+    ("c", 1.0, None),
+)
+DATA = Data(ROWS, {"a", "b", "c"}, news=5, pull_found=4)
+
+
+@pytest.fixture
+def run():
+    config = fixed_config(rerank={"tau": 0})
+    return rundir.Run("r", [], [], {"fixture": "f"}, config)
+
+
+def test_cuts_count_news_and_pairs():
+    assert fit.cuts(ROWS) == [(9.0, 1, 1), (6.0, 2, 4), (4.0, 3, 6), (2.0, 4, 8)]
+
+
+def test_the_strictest_cut_that_keeps_enough_news_is_chosen(run):
+    for target, cut, kept in ((0.95, 2.0, 4), (0.75, 4.0, 3), (0.5, 6.0, 2)):
+        fitted = fit.fit(DATA, run, target)
+        assert fitted.cut == cut
+        assert fitted.fitted_on["news_kept"] >= kept
+    with pytest.raises(ValueError, match="cannot reach 9"):
+        fit.choose(ROWS, 9)
+
+
+def test_tau_passes_the_chosen_cut_in_the_pipelines_calibrator(run):
+    for target in (0.5, 0.75, 0.95):
+        fitted = fit.fit(DATA, run, target)
+        passes = np.array(IsotonicCalibrator(fitted).predict([r.score for r in ROWS])) >= fitted.tau
+        assert all(ok for ok, row in zip(passes, ROWS, strict=True) if row.score >= fitted.cut)
+        assert fitted.fitted_on["pairs_judged"] == passes.sum()
+        assert list(fitted.probabilities) == sorted(fitted.probabilities)
+
+
+def test_heldout_rows_are_refused(run):
+    with pytest.raises(ValueError, match="held-out.*: z"):
+        fit.fit(DATA._replace(rows=[*ROWS, *rows(("z", 1.0, None))]), run, 0.95)
+
+
+def test_leaving_monitors_out_counts_each_once():
+    kept, judged = fit.left_out(DATA, 0.95)
+    assert 0 < kept <= 4 and 0 < judged <= len(ROWS)
+
+
+def test_the_command_reads_only_dev_monitors(tmp_path):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    news = page("acme.example/news", 10, "Acme AI closes round", FUNDING, key="acme-1")
+    monitors = [ACME.model_copy(update={"monitor_id": f"acme-{i}"}) for i in range(5)] + [QUAKE]
+    pages = [FILLER, news, END]
+    (fixture / "pages.jsonl").write_text(
+        "".join(p.model_dump_json() + "\n" for p in pages), encoding="utf-8"
+    )
+    labels = [Label(monitor_id=f"acme-{i}", page="acme-1", label="positive") for i in range(5)]
+    (fixture / "labels.jsonl").write_text(
+        "".join(r.model_dump_json() + "\n" for r in labels), encoding="utf-8"
+    )
+    # min_score below zero, so that the filler pages reach the gate too.
+    config = fixed_config(rerank={"tau": 0}, match={"min_score": -1.0})
+    result = runner.replay(pages, monitors, config)
+    rundir.save(result, config, str(fixture), tmp_path / "run")
+    loaded = rundir.load(tmp_path / "run")
+    data = fit.collect(loaded)
+    assert {row.monitor_id for row in data.rows} == data.dev and len(data.dev) == 2
+    assert data.pull_found == data.news
+    shown = CliRunner().invoke(app, ["calibrate", str(tmp_path / "run")])
+    assert shown.exit_code == 0, shown.output
+    assert "<- chosen" in shown.stdout and "left out in turn" in shown.stdout
+
+    strict = fixed_config()
+    rundir.save(runner.replay(pages, monitors, strict), strict, str(fixture), tmp_path / "strict")
+    refused = CliRunner().invoke(app, ["calibrate", str(tmp_path / "strict")])
+    assert refused.exit_code == 2 and "tau 0" in refused.output

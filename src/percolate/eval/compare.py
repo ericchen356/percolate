@@ -1,117 +1,195 @@
 """The push-vs-pull table behind `percolate compare`."""
 
+import json
+from collections.abc import Collection
 from datetime import datetime, timedelta
 
 from percolate import ledger
 from percolate.config import ROOT, Prices
 from percolate.eval import cost_model, metrics
 from percolate.eval.labels import load_labels
-from percolate.eval.split import load_split
+from percolate.eval.split import Split, load_split
 from percolate.rundir import Run
 
+SAMPLING = "sampling.json"  # beside the pages of a thinned slice: {"fraction": 0.05}
 
-def report(run: Run, *, search_price: float | None = None, show_misses: bool = False) -> str:
+
+class View:
+    """What every report needs to know about a run: which monitors each path covered."""
+
+    def __init__(self, run: Run) -> None:
+        self.run = run
+        self.paths = list(run.summary["paths"])
+        routed = [r for r in run.records if r.type == "monitor_routed"]
+        self.types = {str(r.monitor_id): r.mtype for r in routed}
+        # Only push-type monitors are compared: the push system sends the others to pull too.
+        self.compared = {m for m, mtype in self.types.items() if mtype == "push"}
+        covered = {
+            path: {r.monitor_id for r in routed if r.path == path and r.route != "not_sampled"}
+            for path in self.paths
+        }
+        self.sampled = {path for path in self.paths if self.compared - covered[path]}
+        self.shared = {m for m in self.compared if all(m in covered[p] for p in self.paths)}
+        # An absolute path stays as it is.
+        self.fixture = ROOT / run.summary["fixture"]
+
+    def alerts(self, path: str, monitors: Collection[str]) -> list:
+        return [a for a in self.run.alerts if a.path == path and a.monitor_id in monitors]
+
+    def ops(self, path: str) -> dict[str, int]:
+        """Charged operations for the compared monitors, and for work shared by all of them."""
+        mine = [
+            r
+            for r in self.run.records
+            if r.path == path and (r.monitor_id is None or r.monitor_id in self.compared)
+        ]
+        return ledger.count_ops(mine, charged=True)
+
+    def latencies(self, path: str, monitors: Collection[str]) -> list[float]:
+        return [
+            r.latency_s
+            for r in self.run.records
+            if r.type == "alert_sent" and r.path == path and r.monitor_id in monitors
+        ]
+
+    @property
+    def sampling_fraction(self) -> float:
+        """The share of the news in this window that the slice holds. 1 if it is not thinned."""
+        path = self.fixture / SAMPLING
+        return json.loads(path.read_text(encoding="utf-8"))["fraction"] if path.exists() else 1.0
+
+
+def report(
+    run: Run,
+    *,
+    search_price: float | None = None,
+    show_misses: bool = False,
+    side: Split = "dev",
+) -> str:
+    """Scores the dev monitors unless asked for the held-out ones, which no tuning session
+    should see (D-009)."""
     config = run.config
     prices = config.prices
     if search_price is not None:
         prices = Prices.model_validate({**prices.model_dump(), "search": search_price})
-    paths = list(run.summary["paths"])
-    types = {
-        r.monitor_id: r.mtype
-        for r in run.records
-        if r.type == "monitor_routed" and r.monitor_id is not None
+    view = View(run)
+    paths, compared = view.paths, view.compared
+    split = load_split(view.fixture, view.types, config.eval.dev_fraction, config.seed)
+    scored = {m for m in view.shared if split[m] == side}
+    labels = load_labels(view.fixture)
+    sampling = {
+        "bootstrap_samples": config.eval.bootstrap_samples,
+        "confidence": config.eval.confidence,
+        "seed": config.seed,
     }
-    compared = {m for m, mtype in types.items() if mtype == "push"}
-    fixture = ROOT / run.summary["fixture"]  # an absolute path stays as it is
-    split = load_split(fixture, types, config.eval.dev_fraction, config.seed)
-    heldout = {m for m in compared if split[m] == "heldout"}
-    labels = load_labels(fixture)
 
     def score(path: str, monitors: set[str]) -> metrics.Scores:
-        return metrics.score(
-            [a for a in run.alerts if a.path == path],
-            labels or [],
-            monitors,
-            bootstrap_samples=config.eval.bootstrap_samples,
-            confidence=config.eval.confidence,
-            seed=config.seed,
-        )
+        return metrics.score(view.alerts(path, monitors), labels or [], monitors, **sampling)
 
-    scores = {path: score(path, heldout) for path in paths}
-    # Costs cover the same monitors on every path, so pull is not charged for monitors that
-    # the push system would also send to pull.
-    records = {
-        path: [
-            r
-            for r in run.records
-            if r.path == path and (r.monitor_id is None or r.monitor_id in compared)
-        ]
-        for path in paths
-    }
-    ops = {path: ledger.count_ops(records[path], charged=True) for path in paths}
-    costs = {path: cost_model.cost_by_operation(ops[path], prices) for path in paths}
+    scores = {path: score(path, scored) for path in paths}
+    full = [path for path in paths if path not in view.sampled]
+    ops = {path: view.ops(path) for path in full}
+    costs = {path: cost_model.cost_by_operation(ops[path], prices) for path in full}
 
-    def latency(path: str) -> str:
-        found = [r.latency_s for r in records[path] if r.type == "alert_sent"]
-        return _durations(metrics.percentiles(found))
+    def row(name: str, cell, over: Collection[str] = tuple(full)) -> tuple[str, list[str]]:
+        return name, [cell(path) if path in over else "sample" for path in paths]
 
     def delay(path: str) -> str:
-        ingested = [r for r in records[path] if r.type == "event_ingested"]
+        ingested = [r for r in run.records if r.type == "event_ingested" and r.path == path]
         known = [r.source_delay_s for r in ingested if r.source_delay_s is not None]
         return f"{_durations(metrics.percentiles(known))} ({len(ingested) - len(known)} unknown)"
 
-    rows: list[tuple[str, list[str]]] = [
-        ("alerts", [str(sum(r.type == "alert_sent" for r in records[p])) for p in paths]),
-    ]
+    rows = [row("alerts", lambda p: str(len(view.alerts(p, compared))))]
     if labels is None:
         rows.append(("recall, precision", ["no labels"] * len(paths)))
     else:
         rows += [
-            ("recall (held-out)", [_ratio(scores[p].recall) for p in paths]),
-            ("precision (held-out)", [_ratio(scores[p].precision) for p in paths]),
-            ("duplicate alerts (held-out)", [str(scores[p].duplicates) for p in paths]),
+            row(f"recall ({side})", lambda p: _ratio(scores[p].recall), paths),
+            row(f"precision ({side})", lambda p: _ratio(scores[p].precision), paths),
+            row(f"duplicate alerts ({side})", lambda p: str(scores[p].duplicates), paths),
         ]
     rows += [
-        ("pipeline latency p50 / p95", [latency(p) for p in paths]),
-        ("source delay p50 / p95", [delay(p) for p in paths]),
+        row(
+            "pipeline latency p50 / p95",
+            lambda p: _durations(metrics.percentiles(view.latencies(p, compared))),
+        ),
+        row("source delay p50 / p95", delay, paths),
     ]
-    operations = sorted({op for path in paths for op in ops[path]})
-    rows += [(f"ops: {op}", [f"{ops[p].get(op, 0):,}" for p in paths]) for op in operations]
-    charged = sorted({op for path in paths for op in costs[path]})
-    rows += [(f"cost: {op}", [f"${costs[p].get(op, 0):.6f}" for p in paths]) for op in charged]
-    rows.append(("cost: total", [f"${sum(costs[p].values()):.6f}" for p in paths]))
+    for op in sorted({op for path in full for op in ops[path]}):
+        rows.append(row(f"ops: {op}", lambda p, op=op: f"{ops[p].get(op, 0):,}"))
+    for op in sorted({op for path in full for op in costs[path]}):
+        rows.append(row(f"cost: {op}", lambda p, op=op: f"${costs[p].get(op, 0):.6f}"))
+    rows.append(row("cost: total", lambda p: f"${sum(costs[p].values()):.6f}"))
+    rows.append(
+        row(
+            "cost: total with index upkeep",
+            lambda p: f"${sum(costs[p].values()) + cost_model.index_upkeep(ops[p], prices):.6f}",
+        )
+    )
+    fraction = view.sampling_fraction
+    whole = {path: cost_model.at_change_rate(ops[path], 1 / fraction) for path in full}
+    if fraction < 1:
+        rows.append(
+            row(
+                f"cost: total at the full change rate (x{1 / fraction:.3g})",
+                lambda p: f"${cost_model.total_cost(whole[p], prices):.6f}",
+            )
+        )
 
     fakes = [name for name, kind in run.summary["components"].items() if kind == "fake"]
     start, end = run.summary["window"]
     hours = (datetime.fromisoformat(end) - datetime.fromisoformat(start)) / timedelta(hours=1)
     changes = max(run.summary["paths"][p]["events_ingested"] for p in paths)
     rate = f" ({changes / hours:.1f} per hour)" if hours else ""
-    others = len(types) - len(compared)
+    others = len(view.types) - len(compared)
     lines = []
     if fakes:
         lines += [f"*** FAKE COMPONENTS ({', '.join(fakes)}): these numbers are not results ***"]
     lines += [
         f"run {run.name} | {run.summary['fixture']} | {start[:16]} to {end[:16]} | "
         f"{changes:,} changes{rate}",
-        f"{len(compared)} push-type monitors compared, {len(heldout)} held out for recall; "
+        f"{len(compared)} push-type monitors compared, {len(scored)} {side} monitors for recall; "
         f"{others} other monitors not compared",
         "alerts, latency, operations and cost cover all compared monitors",
         f"pull every {config.pull.interval_minutes:g} min | search price ${prices.search:g} | "
+        f"gate: {config.rerank.scorer}, tau {config.rerank.tau:g} | "
         "latency is service time, without queueing",
         "",
         _table(["", *paths], [[name, *cells] for name, cells in rows]),
     ]
     if "push" in paths:
+        rivals = [path for path in paths if path != "push"]
+        if labels is not None:
+            lines.append(f"recall of push minus the other path ({side}, paired by monitor):")
+            for path in rivals:
+                found = metrics.recall_difference(scores["push"], scores[path], **sampling)
+                lines.append(f"  against {path}: {_difference(found)}")
+        shared = f"{len(view.shared)} monitors that every path ran"
+        lines.append(f"stories alerted, on the {shared} (agreement, not recall):")
+        for path in rivals:
+            same = metrics.agreement(
+                view.alerts("push", view.shared), view.alerts(path, view.shared)
+            )
+            lines.append(
+                f"  push and {path}: {same.both} both, {same.only_first} push only, "
+                f"{same.only_second} {path} only"
+            )
         lines.append("break-even search price, for this change rate and these monitors only:")
-        for path in paths:
-            if path != "push":
-                price = cost_model.break_even_search_price(ops["push"], ops[path], prices)
-                lines.append(f"  against {path}: {_price(price)}")
-    searches = max((ops[p].get(ledger.SEARCH, 0) for p in paths), default=0)
+        for path in rivals:
+            if path in view.sampled:
+                lines.append(f"  against {path}: not compared, it ran only a sample of monitors")
+                continue
+            price = cost_model.break_even_search_price(ops["push"], ops[path], prices)
+            lines.append(f"  against {path}: {_price(price)}")
+            if fraction < 1:
+                price = cost_model.break_even_search_price(whole["push"], whole[path], prices)
+                lines.append(f"  against {path}, at the full change rate: {_price(price)}")
+    searches = max((ops[p].get(ledger.SEARCH, 0) for p in full), default=0)
     if searches:
         flat = searches * prices.pull_run_all_in
         lines.append(f"reference: the same pull runs at Exa's list price would cost ${flat:.4f}")
     if show_misses and labels is not None:
+        dev = {m for m in view.shared if split[m] == "dev"}
         keys = {
             (x.label.monitor_id, x.label.story or x.label.page, x.label.update): x
             for x in reversed(labels)
@@ -122,9 +200,15 @@ def report(run: Run, *, search_price: float | None = None, show_misses: bool = F
             lines += ["", f"missed by {path} (dev monitors only):"]
             lines += [
                 f"  {unit[0]}  {unit[1]} (update {unit[2]})  event {keys[unit].event_id[:12]}"
-                for unit in score(path, compared - heldout).missed
+                for unit in score(path, dev).missed
             ] or ["  none"]
     return "\n".join(lines)
+
+
+def _difference(found: metrics.Difference | None) -> str:
+    if found is None:
+        return "n/a"
+    return f"{found.value:+.2f} [{found.low:+.2f}, {found.high:+.2f}]"
 
 
 def _price(price: float | None) -> str:

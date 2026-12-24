@@ -1,0 +1,6 @@
+# Overlay for the run that `percolate calibrate` reads: every pair above match.min_score is
+# judged, so the fit sees them all.
+components:
+  calibrator: fake
+rerank:
+  tau: 0

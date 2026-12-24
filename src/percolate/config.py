@@ -3,6 +3,7 @@
 Only the main session edits this file (docs/AGENT_WORKFLOW.md §4).
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -190,11 +191,12 @@ def _merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
 def load_config(
     path: Path = DEFAULT_CONFIG,
     *,
-    overlay: Path | None = None,
+    overlay: Path | Sequence[Path] | None = None,
     overrides: dict[str, Any] | None = None,
 ) -> Config:
-    """`overlay` replaces single values of `path`, and `overrides` replaces values of both."""
+    """`overlay` replaces single values of `path`, later files win over earlier ones, and
+    `overrides` wins over all."""
     values = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if overlay is not None:
-        values = _merge(values, yaml.safe_load(overlay.read_text(encoding="utf-8")))
+    for file in [overlay] if isinstance(overlay, Path) else overlay or ():
+        values = _merge(values, yaml.safe_load(file.read_text(encoding="utf-8")))
     return Config.model_validate(_merge(values, overrides or {}))

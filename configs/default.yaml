@@ -9,8 +9,8 @@ paths:
 components:
   differ: real
   embedder: real
-  monitor_index: fake
-  reranker: fake
+  monitor_index: real
+  reranker: real
   calibrator: fake
   story_clusterer: fake
   sent_state: real
