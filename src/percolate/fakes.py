@@ -134,21 +134,21 @@ class FakeStoryClusterer:
         self._window = timedelta(hours=window_hours)
         self._near_copy = near_copy
         self._cluster = cluster
-        self._members: list[tuple[ChangeEvent, StoryAssignment, set, set]] = []
+        self._members: list[tuple[ChangeEvent, StoryAssignment, set, set, set]] = []
 
     def assign(self, event: ChangeEvent, vectors: Vectors) -> StoryAssignment:
         text = f"{event.title} {event.new_text}"
         tokens = words(text)
         bag, shingles = set(tokens), set(zip(tokens, tokens[1:], tokens[2:], strict=False))
+        figures = numbers(text)
         best: tuple[float, StoryAssignment] | None = None
-        for other, assigned, other_bag, other_shingles in self._members:
+        for other, assigned, other_bag, other_shingles, other_figures in self._members:
             if event.time_seen - other.time_seen > self._window:
                 continue
             copy = jaccard(shingles, other_shingles)
-            same_numbers = numbers(text) == numbers(f"{other.title} {other.new_text}")
-            if copy >= self._near_copy and same_numbers:
+            if copy >= self._near_copy and figures == other_figures:
                 found = assigned.model_copy(update={"tier": "near_copy", "similarity": copy})
-                return self._remember(event, found, bag, shingles)
+                return self._remember(event, found, bag, shingles, figures)
             # An edit carries only its changed paragraph, so against its own page the
             # question is whether that paragraph belongs, not whether the texts are alike.
             same_page = event.is_update and event.url == other.url
@@ -170,10 +170,10 @@ class FakeStoryClusterer:
                 similarity=0.0,
                 copy_group=event.event_id,
             )
-        return self._remember(event, found, bag, shingles)
+        return self._remember(event, found, bag, shingles, figures)
 
-    def _remember(self, event: ChangeEvent, a: StoryAssignment, bag: set, sh: set):
-        self._members.append((event, a, bag, sh))
+    def _remember(self, event: ChangeEvent, a: StoryAssignment, bag: set, sh: set, figures: set):
+        self._members.append((event, a, bag, sh, figures))
         return a
 
 
