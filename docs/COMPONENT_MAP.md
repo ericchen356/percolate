@@ -66,12 +66,21 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Traps: File order breaks ties, so keep `pages.jsonl` sorted.
 - Status: real
 
+## src/percolate/stream/diff.py
+- Role: new paragraphs only; drops typo fixes, dates, counters and bylines
+- Run alone: `percolate replay --path push`, then look for `event_dropped`
+- Config keys: `diff`
+- Ledger events: none (ingest logs `no_new_text`)
+- Tests: `test_diff.py`
+- Traps: Doubtful changes are kept on purpose. Known gap: a swap of two real words one edit apart ("casual" and "causal", "passed" and "paused") counts as a typo fix and is dropped. Date and byline blocks are dropped from edits only; a new page keeps its full text.
+- Status: real
+
 ## src/percolate/stream/ingest.py
 - Role: shared front half: page -> diff -> change -> vectors -> story
 - Config keys: `embed`, `stories`
 - Ledger events: `event_ingested`, `event_dropped`, `story_assigned`
 - Tests: `test_pipeline.py`
-- Traps: An edit carries only its new paragraph. The clusterer has to compare it with its own page by containment, or the edit starts a new story and loses the facts already sent. M3's real clusterer needs the same rule.
+- Traps: An edit carries only its new paragraph. The clusterer has to compare it with its own page by containment, or the edit starts a new story and loses the facts already sent. M3's real clusterer needs the same rule. If only the headline changed, the headline becomes the new text (D-021).
 - Status: real, on fake stages
 
 ## src/percolate/gate.py
@@ -168,7 +177,6 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 
 | Module | Milestone |
 |---|---|
-| stream/diff.py | M1 |
 | pull/doc_index.py | M1 |
 | judge/judge.py | M1 |
 | push/embed.py | M1 (D-017) |

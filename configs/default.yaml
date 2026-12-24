@@ -7,7 +7,7 @@ paths:
 
 # fake | real, per stage. Each milestone switches on the stages it builds.
 components:
-  differ: fake
+  differ: real
   embedder: fake
   monitor_index: fake
   reranker: fake

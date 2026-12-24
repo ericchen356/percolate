@@ -13,6 +13,7 @@ from percolate.decide import DecisionStage
 from percolate.gate import RelevanceGate
 from percolate.pull.cron import CronScheduler, PullSearcher
 from percolate.push.pipeline import PushMatcher
+from percolate.stream.diff import BlockDiffer
 from percolate.stream.ingest import IngestedEvent, Ingestor
 from percolate.types import (
     Alert,
@@ -34,6 +35,7 @@ from percolate.types import (
 )
 
 ALL_PATHS: tuple[PathName, ...] = ("push", "pull", "pull_gated")
+BUILT = {"differ"}  # stages that have a real implementation
 
 
 @dataclass(frozen=True)
@@ -58,12 +60,13 @@ def build_stopwatch(config: Config) -> Stopwatch:
 
 
 def build_components(config: Config, stopwatch: Stopwatch) -> Components:
-    real = [name for name, kind in config.components.model_dump().items() if kind == "real"]
-    if real:
-        raise NotImplementedError(f"no real implementation yet for: {', '.join(real)}")
+    kinds = config.components
+    real = {name for name, kind in kinds.model_dump().items() if kind == "real"}
+    if missing := sorted(real - BUILT):
+        raise NotImplementedError(f"no real implementation yet for: {', '.join(missing)}")
     stories = config.stories
     return Components(
-        differ=fakes.FakeDiffer(),
+        differ=BlockDiffer(config.diff) if kinds.differ == "real" else fakes.FakeDiffer(),
         embedder=fakes.FakeEmbedder(config.embed.dim),
         monitor_index=fakes.FakeMonitorIndex(),
         reranker=fakes.FakeReranker(),

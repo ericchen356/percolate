@@ -56,7 +56,7 @@ class Ingestor:
         self._state = state
         self._stopwatch = stopwatch
         self._log = log
-        self._latest: dict[str, tuple[str, str]] = {}  # url -> (hash, text)
+        self._latest: dict[str, tuple[str, str, str]] = {}  # url -> (hash, title, text)
         # Push pays for embedding a change. For pull it is upkeep of the search index.
         self._embed_op = ledger.EMBED_PASSAGE if path == "push" else ledger.INDEX_PASSAGE
 
@@ -68,10 +68,13 @@ class Ingestor:
             self._log.write(ledger.EventDropped(**key, url=page.url, reason="duplicate"))
             return None
 
-        old_hash, old_text = self._latest.get(page.url, (None, None))
-        self._latest[page.url] = new_hash, page.text
+        old_hash, old_title, old_text = self._latest.get(page.url, (None, None, None))
+        self._latest[page.url] = new_hash, page.title, page.text
         with self._stopwatch.measure() as diffed:
-            new_text = self._differ.diff(old_text, page.text)
+            # If only the headline changed, the headline is the new text (D-021).
+            new_text = self._differ.diff(old_text, page.text) or self._differ.diff(
+                old_title, page.title
+            )
         if new_text is None:
             dropped = ledger.EventDropped(
                 **key,
