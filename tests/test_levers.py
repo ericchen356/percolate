@@ -137,7 +137,9 @@ def test_odd_line_separators_survive_a_round_trip(tmp_path):
     assert loaded.alerts == result.alerts and loaded.alerts
     assert loaded.records == result.records
     pages = tmp_path / "pages.jsonl"
-    pages.write_text(page("a.example/n", 10, title, FUNDING).model_dump_json() + "\n")
+    pages.write_text(
+        page("a.example/n", 10, title, FUNDING).model_dump_json() + "\n", encoding="utf-8"
+    )
     assert load_pages(pages)[0].title == title
 
 
@@ -161,9 +163,9 @@ def test_cli_round_trip(tmp_path):
     table = cli.invoke(app, ["compare", out])
     assert table.exit_code == 0 and "FAKE COMPONENTS" in table.stdout
     assert cli.invoke(app, ["invariants", str(tmp_path)]).exit_code == 2
-    summary = json.loads((tmp_path / "run/summary.json").read_text())
+    summary = json.loads((tmp_path / "run/summary.json").read_text(encoding="utf-8"))
     summary["paths"]["push"]["alerts"] = 99
-    (tmp_path / "run/summary.json").write_text(json.dumps(summary))
+    (tmp_path / "run/summary.json").write_text(json.dumps(summary), encoding="utf-8")
     assert cli.invoke(app, ["invariants", out]).exit_code == 1
 
 

@@ -149,13 +149,17 @@ class MemoryLedger:
 
 
 def dump(records: Iterable[Record], path: Path) -> None:
-    path.write_text("".join(record.model_dump_json() + "\n" for record in records))
+    path.write_text(
+        "".join(record.model_dump_json() + "\n" for record in records),
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def read_lines(path: Path) -> list[str]:
     """The lines of a JSONL file. `str.splitlines` would also split inside a string that
     contains U+2028 or U+0085, which web pages do."""
-    return [line for line in path.read_text().split("\n") if line]
+    return [line for line in path.read_text(encoding="utf-8").split("\n") if line]
 
 
 def load(path: Path) -> list[LedgerRecord]:

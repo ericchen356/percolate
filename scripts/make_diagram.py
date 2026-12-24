@@ -128,6 +128,6 @@ svg = (
 
 svg_path = OUT / "percolate-architecture.svg"
 png_path = OUT / "percolate-architecture.png"
-svg_path.write_text(svg)
+svg_path.write_text(svg, encoding="utf-8")
 subprocess.run(["rsvg-convert", "-o", str(png_path), str(svg_path)], check=True)
 print(svg_path, png_path)

@@ -157,12 +157,16 @@ def run(tmp_path: Path):
     pages = [FILLER, news, END]
     fixture = tmp_path / "fixture"
     fixture.mkdir()
-    (fixture / "pages.jsonl").write_text("".join(p.model_dump_json() + "\n" for p in pages))
+    (fixture / "pages.jsonl").write_text(
+        "".join(p.model_dump_json() + "\n" for p in pages), encoding="utf-8"
+    )
     monitors = [ACME, QUAKE, ACME.model_copy(update={"monitor_id": "acme-2"})]
     rows = [
         Label(monitor_id=m, page="acme-1", label="positive") for m in ("acme-funding", "acme-2")
     ]
-    (fixture / "labels.jsonl").write_text("".join(r.model_dump_json() + "\n" for r in rows))
+    (fixture / "labels.jsonl").write_text(
+        "".join(r.model_dump_json() + "\n" for r in rows), encoding="utf-8"
+    )
     config = fixed_config(eval={"dev_fraction": 0.1})
     result = runner.replay(pages, monitors, config)
     rundir.save(result, config, str(fixture), tmp_path / "run")

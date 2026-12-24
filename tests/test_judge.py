@@ -223,7 +223,7 @@ def test_a_fixed_stopwatch_wins_over_the_measured_time(tmp_path):
 def test_a_rate_limit_is_retried_and_noted_but_not_judged(tmp_path):
     verdict, api = judge_one(tmp_path, failure(429, "rate_limit_error"))
     assert verdict.status == "ok" and len(api.requests) == 2
-    [entry] = [json.loads(p.read_text()) for p in tmp_path.rglob("*.json")]
+    [entry] = [json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.rglob("*.json")]
     assert entry["retries"] == 1
     assert entry["response"]["stop_reason"] == "end_turn"
 

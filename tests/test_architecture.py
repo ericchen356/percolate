@@ -19,7 +19,7 @@ def module_name(path: Path) -> str:
 def test_repo_keeps_the_rule(rule):
     files = sorted(SRC.rglob("*.py"))
     assert files
-    assert [v for f in files for v in rule(f.read_text(), module_name(f))] == []
+    assert [v for f in files for v in rule(f.read_text(encoding="utf-8"), module_name(f))] == []
 
 
 BROKEN = [
@@ -76,7 +76,7 @@ def test_rule_allows_the_legitimate_case(rule, module, source):
 
 
 def test_dependencies():
-    assert rules.banned_dependencies((ROOT / "pyproject.toml").read_text()) == []
+    assert rules.banned_dependencies((ROOT / "pyproject.toml").read_text(encoding="utf-8")) == []
     bad = '[project]\ndependencies = ["qdrant-client>=1", "celery[redis]"]'
     bad += '\n[project.optional-dependencies]\nfast = ["redis"]'
     assert len(rules.banned_dependencies(bad)) == 3

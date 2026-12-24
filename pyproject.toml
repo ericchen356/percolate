@@ -33,7 +33,9 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "PLW1514"]  # PLW1514: name the encoding of a file
+preview = true                 # PLW1514 is a preview rule; explicit-preview-rules adds no other
+explicit-preview-rules = true
 
 [tool.pyright]
 include = ["src"]

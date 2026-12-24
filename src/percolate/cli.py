@@ -1,5 +1,6 @@
 """The `percolate` command: the levers described in docs/AGENT_WORKFLOW.md §3.1."""
 
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -24,6 +25,14 @@ from percolate.stream.replay import load_monitors, load_pages
 from percolate.types import PathName
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
+
+
+@app.callback()
+def utf8_output() -> None:
+    """Page text may hold any character, and a Windows pipe defaults to a legacy code page."""
+    for stream in (sys.stdout, sys.stderr):
+        if reconfigure := getattr(stream, "reconfigure", None):
+            reconfigure(encoding="utf-8")
 
 
 class PathChoice(StrEnum):

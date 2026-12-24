@@ -60,12 +60,12 @@ def freeze_split(
     frozen = _read(path) if path.exists() else {}
     split = frozen | split_monitors(types, dev_fraction, seed, frozen)
     sides = {side: sorted(m for m in split if split[m] == side) for side in ("dev", "heldout")}
-    path.write_text(json.dumps(sides, indent=2) + "\n")
+    path.write_text(json.dumps(sides, indent=2) + "\n", encoding="utf-8", newline="\n")
     return split
 
 
 def _read(path: Path) -> dict[str, Split]:
-    sides = json.loads(path.read_text())
+    sides = json.loads(path.read_text(encoding="utf-8"))
     assigned: dict[str, Split] = {}
     for side in get_args(Split):
         assigned |= {m: side for m in sides[side]}

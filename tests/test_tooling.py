@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,6 +24,9 @@ def test_internet_sockets_are_blocked():
         socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="asyncio uses a localhost socket on Windows, which is blocked"
+)
 def test_asyncio_works_with_sockets_blocked():
     async def one() -> int:
         return 1
@@ -31,7 +36,7 @@ def test_asyncio_works_with_sockets_blocked():
 
 def test_fast_check_excludes_live_tests():
     # A second -m replaces the one in addopts, so --fast must repeat "not live".
-    assert '-m "not slow and not live"' in (ROOT / "scripts/check.sh").read_text()
+    assert '-m "not slow and not live"' in (ROOT / "scripts/check.sh").read_text(encoding="utf-8")
 
 
 def git(repo: Path, *args: str) -> None:
@@ -41,7 +46,9 @@ def git(repo: Path, *args: str) -> None:
 
 def guard(repo: Path) -> subprocess.CompletedProcess[str]:
     script = str(ROOT / "scripts/contract_guard.sh")
-    return subprocess.run([script], cwd=repo, capture_output=True, text=True)
+    bash = shutil.which("bash")
+    assert bash, "the repo scripts need bash (Git Bash on Windows)"
+    return subprocess.run([bash, script], cwd=repo, capture_output=True, text=True)
 
 
 @pytest.fixture
@@ -71,6 +78,6 @@ def test_contract_guard_allows_changes_on_main(repo: Path):
 
 
 def test_permission_rules_are_present():
-    rules = json.loads((ROOT / ".claude/settings.json").read_text())["permissions"]
+    rules = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]
     assert {"Read(./.env)", "Edit(./data/raw/**)", "Bash(git push --force*)"} <= set(rules["deny"])
     assert "Write(./tests/fixtures/**/labels.jsonl)" in rules["ask"]

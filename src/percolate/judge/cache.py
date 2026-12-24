@@ -37,7 +37,7 @@ def api_key() -> str | None:
     if key := os.environ.get(KEY_NAME):
         return key
     env = ROOT / ".env"
-    for line in env.read_text().splitlines() if env.exists() else ():
+    for line in env.read_text(encoding="utf-8").splitlines() if env.exists() else ():
         name, _, value = line.partition("=")
         if name.strip() == KEY_NAME and (key := value.strip(" '\"")):
             return key
@@ -82,7 +82,9 @@ class ModelCalls:
             key_lock = self._key_locks[key]
         with key_lock:  # two threads never pay for the same request
             hit = path.exists()
-            entry = json.loads(path.read_text()) if hit else self._fetch(request, path)
+            entry = (
+                json.loads(path.read_text(encoding="utf-8")) if hit else self._fetch(request, path)
+            )
         with self._lock:
             self.cached += hit
         response = entry["response"]
@@ -161,6 +163,8 @@ class ModelCalls:
 def _write(path: Path, entry: dict[str, Any]) -> None:
     """Write through a temporary file, so that an interrupted run leaves no half entry."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as file:
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
+    ) as file:
         json.dump(entry, file, ensure_ascii=False)
     os.replace(file.name, path)

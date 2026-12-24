@@ -47,8 +47,8 @@ def fetch() -> None:
 
     ARTICLES.parent.mkdir(parents=True, exist_ok=True)
     seen: set[str] = set()
-    paths = (FIXTURE / "sources.txt").read_text().split()
-    with ARTICLES.open("w") as out, ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
+    paths = (FIXTURE / "sources.txt").read_text(encoding="utf-8").split()
+    with ARTICLES.open("w", encoding="utf-8") as out, ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
         for path, body in zip(paths, pool.map(download, paths), strict=True):
             kept = 0
             records = ArchiveIterator(io.BytesIO(body))
@@ -80,20 +80,20 @@ def fetch() -> None:
 
 def build() -> None:
     articles = {}
-    for line in ARTICLES.open():
+    for line in ARTICLES.open(encoding="utf-8"):
         row = json.loads(line)
         articles[row["url"]] = row
     pages = []
-    for key, url in json.loads((FIXTURE / "selection.json").read_text()).items():
+    for key, url in json.loads((FIXTURE / "selection.json").read_text(encoding="utf-8")).items():
         row = articles[url]
         text = " ".join(row["text"].split()[:MAX_WORDS])
         page = {"key": key, "url": url, "source": "ccnews", "time_seen": row["time_seen"]}
         pages.append({**page, "published": None, "title": row["title"], "text": text})
-    for line in (FIXTURE / "handwritten.jsonl").open():
+    for line in (FIXTURE / "handwritten.jsonl").open(encoding="utf-8"):
         pages.append(json.loads(line))
     pages.sort(key=lambda p: (p["time_seen"], p["key"]))
     lines = [json.dumps(p, ensure_ascii=False) for p in pages]
-    (FIXTURE / "pages.jsonl").write_text("\n".join(lines) + "\n")
+    (FIXTURE / "pages.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"{len(pages)} page versions")
 
 

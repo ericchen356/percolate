@@ -25,8 +25,12 @@ def save(result: RunResult, config: Config, fixture: str, out: Path) -> None:
     ledger.dump(result.alerts, out / "alerts.jsonl")
     ledger.dump(result.records, out / "ledger.jsonl")
     summary = {"fixture": fixture, **result.summary}
-    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    (out / "config.json").write_text(config.model_dump_json(indent=2) + "\n")
+    (out / "summary.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    (out / "config.json").write_text(
+        config.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def load(path: Path) -> Run:
@@ -36,6 +40,6 @@ def load(path: Path) -> Run:
             Alert.model_validate_json(line) for line in ledger.read_lines(path / "alerts.jsonl")
         ],
         records=ledger.load(path / "ledger.jsonl"),
-        summary=json.loads((path / "summary.json").read_text()),
-        config=Config.model_validate_json((path / "config.json").read_text()),
+        summary=json.loads((path / "summary.json").read_text(encoding="utf-8")),
+        config=Config.model_validate_json((path / "config.json").read_text(encoding="utf-8")),
     )

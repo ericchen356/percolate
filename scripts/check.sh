@@ -13,11 +13,11 @@ step "contract guard"      ./scripts/contract_guard.sh
 step "ruff format --check" uv run --quiet ruff format --check src tests
 step "ruff check"          uv run --quiet ruff check src tests
 step "pyright"             uv run --quiet pyright src
-if [ "${1:-}" = "--fast" ]; then
-  step "pytest (fast)"     uv run --quiet pytest -q -m "not slow and not live"
-else
-  step "pytest"            uv run --quiet pytest -q
-fi
+only=()
+[ "${1:-}" = "--fast" ] && only=(-m "not slow and not live")
+# The fixture replays take as long as all other tests together, so they get their own step.
+step "pytest"              uv run --quiet pytest -q --ignore=tests/test_fixture.py ${only[@]+"${only[@]}"}
+step "pytest (fixture)"    uv run --quiet pytest -q tests/test_fixture.py ${only[@]+"${only[@]}"}
 
 fail=0
 for i in "${!names[@]}"; do

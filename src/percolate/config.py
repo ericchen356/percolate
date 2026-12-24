@@ -187,7 +187,7 @@ def load_config(
     overrides: dict[str, Any] | None = None,
 ) -> Config:
     """`overlay` replaces single values of `path`, and `overrides` replaces values of both."""
-    values = yaml.safe_load(path.read_text())
+    values = yaml.safe_load(path.read_text(encoding="utf-8"))
     if overlay is not None:
-        values = _merge(values, yaml.safe_load(overlay.read_text()))
+        values = _merge(values, yaml.safe_load(overlay.read_text(encoding="utf-8")))
     return Config.model_validate(_merge(values, overrides or {}))
