@@ -2,8 +2,14 @@
 paths:
   fixtures: data/raw         # built by scripts/make_news_slice.py, not in git
 
+embed:
+  device: cuda               # prices assume a GPU too; needs a CUDA build of torch
+rerank:
+  device: cuda               # about 300,000 pairs: 5 minutes, against 2 hours on the CPU
+
 pull:
   ungated_sample: 100        # a recall reference; all 2,000 would cost about $230 (D-029)
 
 judge:
+  concurrency: 128           # about 60,000 calls
   max_spend_usd: 25

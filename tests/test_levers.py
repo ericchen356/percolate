@@ -7,7 +7,7 @@ import pytest
 from typer.testing import CliRunner
 from worlds import ACME, END, FILLER, FUNDING, QUAKE, at, fixed_config, monitor, page
 
-from percolate import doctor, explain, invariants, rundir, runner
+from percolate import doctor, explain, invariants, ledger, rundir, runner
 from percolate.cli import app
 from percolate.judge.cache import ModelCallError
 from percolate.stream.replay import load_pages
@@ -103,6 +103,19 @@ def test_explain_tells_a_full_top_k_from_a_low_score():
     run = rundir.Run(Path("r"), result.alerts, result.records, result.summary, config)
     push, *_ = outcomes(run, event(run, "Acme AI closes round"), "quakes")
     assert "not among the top 1 monitors" in push
+
+
+def test_a_lookup_logs_the_best_hits_below_the_cut_and_explain_uses_them(monkeypatch):
+    monkeypatch.setattr(ledger, "BELOW_CUT", 1)
+    others = [QUAKE.model_copy(update={"monitor_id": f"q{i}"}) for i in range(3)]
+    config = fixed_config()
+    result = runner.replay([FILLER, NEWS, END], [ACME, *others], config, ["push"])
+    run = rundir.Run(Path("r"), result.alerts, result.records, result.summary, config)
+    news = event(run, "Acme AI closes round")
+    [matched] = [r for r in run.records if r.type == "monitors_matched" and r.event_id == news]
+    assert [m for m, _ in matched.hits][0] == "acme-funding" and len(matched.hits) == 2
+    [unlisted, *_] = {m.monitor_id for m in others} - dict(matched.hits).keys()
+    assert "similarity is at most" in outcomes(run, news, unlisted)[0]
 
 
 def test_explain_says_when_searches_ranked_a_change_too_low():

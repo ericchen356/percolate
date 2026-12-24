@@ -79,7 +79,8 @@ class StoryAssigned(Base):
 
 class MonitorsMatched(Base):
     type: Literal["monitors_matched"] = "monitors_matched"
-    hits: tuple[tuple[str, float], ...]  # the whole top k; those below min_score go no further
+    # Best first: all hits from min_score up, then the few best below it, which go no further.
+    hits: tuple[tuple[str, float], ...]
     top_k: int
     min_score: float
 
@@ -144,6 +145,7 @@ LedgerRecord = Annotated[
     | AlertSuppressed,
     Field(discriminator="type"),
 ]
+BELOW_CUT = 10  # hits below min_score that a lookup keeps, to show how near they were
 PREFIX = 10  # characters of an event ID that name it within a run
 _ADAPTER: TypeAdapter[LedgerRecord] = TypeAdapter(LedgerRecord)
 

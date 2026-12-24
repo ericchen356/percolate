@@ -37,12 +37,14 @@ class PushMatcher:
         event = item.event
         with self._stopwatch.measure() as lap:
             returned = self._index.search(item.vectors, self._config.top_k)
+        hits = [hit for hit in returned if hit.score >= self._config.min_score]
+        logged = returned[: len(hits) + ledger.BELOW_CUT]
         self._log.write(
             ledger.MonitorsMatched(
                 path="push",
                 at=event.time_seen,
                 event_id=event.event_id,
-                hits=tuple((hit.monitor_id, hit.score) for hit in returned),
+                hits=tuple((hit.monitor_id, hit.score) for hit in logged),
                 top_k=self._config.top_k,
                 min_score=self._config.min_score,
                 ops={ledger.ANN_COMPARISON: len(item.vectors) * self._indexed},
@@ -50,7 +52,6 @@ class PushMatcher:
                 duration_source=lap.source,
             )
         )
-        hits = [hit for hit in returned if hit.score >= self._config.min_score]
         pairs = [Pair(item, *self._monitors[hit.monitor_id]) for hit in hits]
         scores, gate_s = self._gate.score(pairs, at=event.time_seen)
         candidates = [

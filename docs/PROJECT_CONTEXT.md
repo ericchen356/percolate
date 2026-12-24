@@ -293,7 +293,7 @@ ingest → diff/filter → embed → monitor index → cascade → router → st
 
 ### 11.5 The cascade and thresholds
 ```
-stage 1: ANN top-50 with a loose cosine threshold   (cheap, high recall)
+stage 1: ANN with a loose cosine threshold, top 500 at most (D-031)   (cheap, high recall)
 stage 2: cross-encoder on (page, query) and (page, nearest example), higher score counts (D-027)
 stage 3: LLM judge                                      (expensive, final)
 ```

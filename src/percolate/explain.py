@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from percolate.ledger import PREFIX, LedgerRecord, SearchRun
+from percolate.ledger import PREFIX, LedgerRecord, MonitorsMatched, SearchRun
 from percolate.rundir import Run
 
 
@@ -99,7 +99,7 @@ def _outcome(
         matched = next(r for r in about_event if r.type == "monitors_matched")
         score = dict(matched.hits).get(monitor_id)
         if score is None:
-            return f"no alert: not among the top {matched.top_k} monitors for this change"
+            return f"no alert: {_unlisted(matched)}"
         return f"no alert: similarity {score:.3f} is below min_score {matched.min_score}"
     if searches:
         return "no alert: similarity is below min_score"
@@ -138,12 +138,11 @@ def _detail(record: LedgerRecord, monitor_id: str | None, event_id: str | None) 
             if monitor_id is not None:
                 score = dict(record.hits).get(monitor_id)
                 if score is None:
-                    lowest = f", lowest {record.hits[-1][1]:.3f}" if record.hits else ""
-                    return f"not in the top {record.top_k}{lowest}"
+                    return _unlisted(record)
                 verdict = "matched" if score >= record.min_score else "cut"
                 return f"{verdict}: similarity {score:.3f}, min_score {record.min_score}"
             matched = sum(score >= record.min_score for _, score in record.hits)
-            return f"{matched} of {len(record.hits)} monitors at or above {record.min_score}"
+            return f"{matched} monitors at or above {record.min_score}"
         case "search_run":
             hits = dict(record.new_hits)
             cut = len(record.below_min_score.split())
@@ -174,3 +173,11 @@ def _detail(record: LedgerRecord, monitor_id: str | None, event_id: str | None) 
             return f"{str(record.alert_id)[:12]} after {record.latency_s:.1f}s"
         case "alert_suppressed":
             return ", ".join(record.reasons)
+
+
+def _unlisted(record: MonitorsMatched) -> str:
+    """Why a monitor is not in the hits of a lookup, which hold only a few below min_score."""
+    if record.hits and record.hits[-1][1] < record.min_score:
+        lowest = record.hits[-1][1]
+        return f"similarity is at most {lowest:.3f}, below min_score {record.min_score}"
+    return f"not among the top {record.top_k} monitors for this change"

@@ -35,7 +35,7 @@ embed:
   chunk_words: 120
 
 match:
-  top_k: 50                  # sets the cross-encoder pairs per change, push's main cost
+  top_k: 500                 # a stop for pages that match every monitor; min_score is the cut (D-031)
   min_score: 0.80            # keeps every dev positive and 2.3% of the pairs; 0.82 loses the first
 
 rerank:                      # the gate of push and gated pull
