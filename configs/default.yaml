@@ -15,7 +15,7 @@ components:
   story_clusterer: fake
   sent_state: real
   doc_index: real
-  judge: fake
+  judge: real
 
 latency:
   stopwatch: live            # live | fixed (fixed is for tests)
@@ -54,13 +54,13 @@ state:
 judge:
   model: claude-haiku-5-5
   escalation_model: claude-sonnet-5-6
-  prompt_version: fake-1
+  prompt_version: judge-1
   effort: low
   thinking: adaptive         # adaptive | disabled (the escalation model only takes adaptive)
   max_tokens: 4096           # thinking counts towards it
   escalate_between: [0.4, 0.7]
   timely_days: 7
-  concurrency: 8
+  concurrency: 64            # the account allows 13,000 requests a minute
   max_retries: 6             # rate limits and network errors, with the SDK's backoff
   max_spend_usd: 10          # a run stops with an error once its live calls cost this much
 

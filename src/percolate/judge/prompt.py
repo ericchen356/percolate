@@ -17,7 +17,8 @@ monitor is a standing request in their own words: "tell me when this happens". T
 only if all four checks below are true.
 
 You get the monitor's query, the facts it has already been sent about this story, and one \
-change: either a new page or an edit of a page. For an edit, the text holds only the new parts.
+change: either a new page or an edit of a page. For an edit, the text holds only the parts that \
+were not on the page before, so a price, plan, status or date stated there is itself the change.
 
 The four checks:
 
@@ -32,9 +33,10 @@ sent. Compare the meaning, not the wording: the same fact from another source, i
 or with a rounded number is not new. A changed figure, a next step, a new party or an outcome \
 is new. If no facts were sent yet, any relevant fact is new.
 4. timely: the news is from the last {timely_days:g} days, counted back from time_seen. For a \
-new page, go by its published time. If that is missing, go by the text, and assume it is recent \
-unless the text shows that it is not. An edit counts as published at time_seen. A recent \
-article that only retells old events is not timely.
+new page, go by its published time. Many pages have none. That says nothing about their age, so \
+do not fail this check or lower your confidence for it: count the page as recent unless its text \
+shows that the news is older. An edit counts as published at time_seen. A recent article that \
+only retells old events is not timely.
 
 Rules for the answer:
 - reason: one or two short sentences, written before you settle the checks.
