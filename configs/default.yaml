@@ -13,7 +13,7 @@ components:
   reranker: fake
   calibrator: fake
   story_clusterer: fake
-  sent_state: fake
+  sent_state: real
   doc_index: fake
   judge: fake
 

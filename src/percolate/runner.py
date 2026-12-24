@@ -11,6 +11,7 @@ from percolate.clock import FixedStopwatch, LiveStopwatch, SimClock
 from percolate.config import Config
 from percolate.decide import DecisionStage
 from percolate.gate import RelevanceGate
+from percolate.monitors.state import SqliteSentState
 from percolate.pull.cron import CronScheduler, PullSearcher
 from percolate.push.pipeline import PushMatcher
 from percolate.stream.diff import BlockDiffer
@@ -35,7 +36,7 @@ from percolate.types import (
 )
 
 ALL_PATHS: tuple[PathName, ...] = ("push", "pull", "pull_gated")
-BUILT = {"differ"}  # stages that have a real implementation
+BUILT = {"differ", "sent_state"}  # stages that have a real implementation
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,11 @@ def build_components(config: Config, stopwatch: Stopwatch) -> Components:
         story_clusterer=fakes.FakeStoryClusterer(
             stories.window_hours, stories.near_copy_similarity, stories.cluster_similarity
         ),
-        sent_state=fakes.FakeSentState(config.state.ttl_days),
+        sent_state=(
+            SqliteSentState(config.state.ttl_days)
+            if kinds.sent_state == "real"
+            else fakes.FakeSentState(config.state.ttl_days)
+        ),
         doc_index=fakes.FakeDocIndex(),
         judge=fakes.FakeJudge(config, stopwatch),
     )

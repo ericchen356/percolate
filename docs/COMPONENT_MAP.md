@@ -99,6 +99,15 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Traps: Changes of one story are judged one after another, because each needs the facts the previous one sent. A failed or refused verdict does not mark the copy group as judged.
 - Status: real, on fake stages
 
+## src/percolate/monitors/state.py
+- Role: events ingested, copy groups judged and facts sent, per path, in SQLite
+- Run alone: `percolate replay --path pull`
+- Config keys: `state`
+- Ledger events: none
+- Tests: `test_state.py` (the same tests run on the fake)
+- Traps: A replay keeps the store in memory, because it must start empty. The TTL hides old facts but not the alert ID, so exactly the same alert is never sent twice.
+- Status: real
+
 ## src/percolate/push/pipeline.py
 - Role: each change looks up monitors
 - Run alone: `percolate replay --path push`
@@ -180,7 +189,6 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 | pull/doc_index.py | M1 |
 | judge/judge.py | M1 |
 | push/embed.py | M1 (D-017) |
-| monitors/state.py | M1 |
 | push/monitor_index.py | M2 |
 | push/rerank.py | M2 |
 | push/calibrate.py | M2 |
