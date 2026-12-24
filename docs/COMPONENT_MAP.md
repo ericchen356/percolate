@@ -108,6 +108,15 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Traps: A replay keeps the store in memory, because it must start empty. The TTL hides old facts but not the alert ID, so exactly the same alert is never sent twice.
 - Status: real
 
+## src/percolate/push/embed.py
+- Role: text to normalised vectors with E5, for push and pull (D-017)
+- Run alone: `percolate search "<query>"`
+- Config keys: `embed`
+- Ledger events: none
+- Tests: `test_embed.py`; `uv run pytest -m live tests/test_embed.py` loads the real model, offline once cached
+- Traps: Similarities of unrelated texts start at about 0.65, so a threshold from another model means nothing here. torch is imported on first use; keep it out of module level, or every CLI command waits for it. FAISS aborts in the same process (D-022).
+- Status: real
+
 ## src/percolate/push/pipeline.py
 - Role: each change looks up monitors
 - Run alone: `percolate replay --path push`
@@ -188,7 +197,6 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 |---|---|
 | pull/doc_index.py | M1 |
 | judge/judge.py | M1 |
-| push/embed.py | M1 (D-017) |
 | push/monitor_index.py | M2 |
 | push/rerank.py | M2 |
 | push/calibrate.py | M2 |

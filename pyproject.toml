@@ -3,7 +3,16 @@ name = "percolate"
 version = "0.1.0"
 description = "Push-based semantic monitoring for agents"
 requires-python = ">=3.11"
-dependencies = ["numpy>=2.0", "pydantic>=2.8", "pyyaml>=6.0", "typer>=0.12"]
+dependencies = [
+    "anthropic>=2.25",
+    "bm25s>=0.3.17",
+    "numpy>=2.0",
+    "pydantic>=2.8",
+    "pystemmer>=2.2",
+    "pyyaml>=6.0",
+    "sentence-transformers>=6.3",
+    "typer>=0.12",
+]
 
 [project.scripts]
 percolate = "percolate.cli:app"

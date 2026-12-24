@@ -5,6 +5,7 @@ import sys
 from typing import NamedTuple
 
 from percolate.config import ROOT, load_config
+from percolate.push import embed
 from percolate.stream.replay import load_monitors, load_pages
 
 
@@ -45,6 +46,13 @@ def diagnose() -> list[Finding]:
         "ANTHROPIC_API_KEY is set",
         "ANTHROPIC_API_KEY is not set (needed once the judge is real)",
         needed=real_judge,
+    )
+    model = config.embed.model
+    add(
+        embed.is_cached(config.embed),
+        f"{model} is cached",
+        f"{model} is not cached; the first run downloads it",
+        needed=False,
     )
     tiny = ROOT / config.paths.fixtures / "tiny"
     try:

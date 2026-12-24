@@ -13,6 +13,7 @@ from percolate.decide import DecisionStage
 from percolate.gate import RelevanceGate
 from percolate.monitors.state import SqliteSentState
 from percolate.pull.cron import CronScheduler, PullSearcher
+from percolate.push.embed import E5Embedder
 from percolate.push.pipeline import PushMatcher
 from percolate.stream.diff import BlockDiffer
 from percolate.stream.ingest import IngestedEvent, Ingestor
@@ -36,7 +37,7 @@ from percolate.types import (
 )
 
 ALL_PATHS: tuple[PathName, ...] = ("push", "pull", "pull_gated")
-BUILT = {"differ", "sent_state"}  # stages that have a real implementation
+BUILT = {"differ", "embedder", "sent_state"}  # stages that have a real implementation
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,9 @@ def build_components(config: Config, stopwatch: Stopwatch) -> Components:
     stories = config.stories
     return Components(
         differ=BlockDiffer(config.diff) if kinds.differ == "real" else fakes.FakeDiffer(),
-        embedder=fakes.FakeEmbedder(config.embed.dim),
+        embedder=(
+            _embedder(config) if kinds.embedder == "real" else fakes.FakeEmbedder(config.embed.dim)
+        ),
         monitor_index=fakes.FakeMonitorIndex(),
         reranker=fakes.FakeReranker(),
         calibrator=fakes.FakeCalibrator(),
@@ -83,6 +86,12 @@ def build_components(config: Config, stopwatch: Stopwatch) -> Components:
         doc_index=fakes.FakeDocIndex(),
         judge=fakes.FakeJudge(config, stopwatch),
     )
+
+
+def _embedder(config: Config) -> Embedder:
+    embedder = E5Embedder(config.embed)
+    embedder.load()
+    return embedder
 
 
 @dataclass(frozen=True)

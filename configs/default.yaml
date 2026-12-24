@@ -8,7 +8,7 @@ paths:
 # fake | real, per stage. Each milestone switches on the stages it builds.
 components:
   differ: real
-  embedder: fake
+  embedder: real
   monitor_index: fake
   reranker: fake
   calibrator: fake
@@ -36,7 +36,7 @@ embed:
 
 match:
   top_k: 50                  # sets the cross-encoder pairs per change, push's main cost
-  min_score: 0.2             # placeholder for the fake embedder; tuned on dev monitors in M2
+  min_score: 0.75            # placeholder for E5, keeps about 34% of the fixture's pairs; M2 tunes it
 
 rerank:
   model: cross-encoder/ms-marco-MiniLM-L-6-v2
