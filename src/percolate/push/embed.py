@@ -7,7 +7,7 @@ from typing import Any, Literal, Protocol
 import numpy as np
 
 from percolate.config import Embed
-from percolate.types import Vectors
+from percolate.types import Lap, Vectors
 
 
 class Model(Protocol):
@@ -23,7 +23,9 @@ class E5Embedder:
         self._config = config
         self._model = model
 
-    def embed(self, texts: Sequence[str], kind: Literal["query", "passage"]) -> Vectors:
+    def embed(
+        self, texts: Sequence[str], kind: Literal["query", "passage"], lap: Lap | None = None
+    ) -> Vectors:
         if not texts:
             return np.empty((0, self._config.dim), dtype=np.float32)
         if self._model is None:

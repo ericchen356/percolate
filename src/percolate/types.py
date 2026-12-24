@@ -4,7 +4,7 @@ Only the main session edits this file (docs/AGENT_WORKFLOW.md §4). Stages are s
 take batches; asyncio belongs to the live pipeline.
 """
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -78,8 +78,8 @@ class Candidate(Record):
     monitor_id: str
     path: PathName
     rank: int | None = None  # position in the pull search results
-    ann_score: float | None = None
-    ce_score: float | None = None
+    similarity: float | None = None  # best pair of page vector and monitor vector
+    score: float | None = None  # raw score of the gate, before calibration
     p_relevant: float | None = None
 
 
@@ -182,10 +182,12 @@ class ScheduledRun(NamedTuple):
 
 @dataclass
 class Lap:
-    """Filled in when the measured block ends."""
+    """Filled in when the measured block ends. A stage that returns a stored result adds the
+    duration of the original work to `replayed_s`, or it would look instant (D-028)."""
 
     source: DurationSource
     seconds: float = 0.0
+    replayed_s: float = 0.0
 
 
 # --- Stages -------------------------------------------------------------------------------
@@ -206,7 +208,9 @@ class Differ(Protocol):
 
 
 class Embedder(Protocol):
-    def embed(self, texts: Sequence[str], kind: Literal["query", "passage"]) -> Vectors: ...
+    def embed(
+        self, texts: Sequence[str], kind: Literal["query", "passage"], lap: Lap | None = None
+    ) -> Vectors: ...
 
 
 class MonitorIndex(Protocol):
@@ -218,8 +222,8 @@ class MonitorIndex(Protocol):
 
 
 class Reranker(Protocol):
-    def score(self, pairs: Sequence[tuple[str, str]]) -> list[float]:
-        """Score (monitor query, page text) pairs."""
+    def score(self, pairs: Sequence[tuple[str, str]], lap: Lap | None = None) -> list[float]:
+        """Score (monitor text, page text) pairs."""
         ...
 
 
@@ -257,9 +261,16 @@ class Judge(Protocol):
 class DocIndex(Protocol):
     def add(self, event: ChangeEvent, vectors: Vectors) -> None: ...
     def search(
-        self, query: str, vectors: Vectors, since: datetime, until: datetime, k: int
+        self,
+        texts: Sequence[str],
+        vectors: Vectors,
+        since: datetime,
+        until: datetime,
+        k: int,
+        exclude: Collection[str] = (),
     ) -> list[DocHit]:
-        """Hybrid search. `vectors` holds one row for the query and one per example headline."""
+        """Hybrid search with the monitor's query and its example headlines, one row of
+        `vectors` per text. Changes in `exclude` take no place in the results (D-024)."""
         ...
 
 

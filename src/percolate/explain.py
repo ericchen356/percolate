@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from percolate.ledger import LedgerRecord, SearchRun
+from percolate.ledger import PREFIX, LedgerRecord, SearchRun
 from percolate.rundir import Run
 
 
@@ -52,7 +52,9 @@ def _pair(run: Run, path: str, event_id: str, monitor_id: str) -> str:
     searches = [
         r
         for r in records
-        if r.type == "search_run" and r.monitor_id == monitor_id and event_id in dict(r.new_hits)
+        if r.type == "search_run"
+        and r.monitor_id == monitor_id
+        and (event_id in dict(r.new_hits) or event_id[:PREFIX] in r.below_min_score)
     ]
     lines = [_line(r, monitor_id) for r in about_event]
     lines += [_line(r, event_id=event_id) for r in searches]
@@ -74,6 +76,8 @@ def _outcome(
     )
     if routed is None:
         return "no such monitor in this run"
+    if routed.route == "not_sampled":
+        return "not run: ungated pull covers only a sample of the monitors"
     if not any(r.type == "event_ingested" for r in about_event):
         return "dropped at ingest: " + ", ".join(
             r.reason for r in about_event if r.type == "event_dropped"
@@ -142,14 +146,22 @@ def _detail(record: LedgerRecord, monitor_id: str | None, event_id: str | None) 
             return f"{matched} of {len(record.hits)} monitors at or above {record.min_score}"
         case "search_run":
             hits = dict(record.new_hits)
+            cut = len(record.below_min_score.split())
+            if event_id is not None and event_id not in hits:
+                return f"found, and cut by min_score with {cut - 1} others"
             if event_id is not None:
                 rank = list(hits).index(event_id) + 1
-                cut = ", cut by min_score" if event_id in record.below_min_score else ""
-                return f"new hit {rank} of {len(hits)}, score {hits[event_id]:.3f}{cut}"
-            return f"{len(hits)} new, {record.already_seen} seen before, k={record.k}"
+                return f"new hit {rank} of {len(hits)}, score {hits[event_id]:.3f}"
+            below = f", {cut} cut by min_score" if cut else ""
+            return f"{len(hits)} new{below}, {record.excluded} settled before, k={record.k}"
         case "candidate_scored":
             verdict = "passed" if record.passed else "cut"
-            return f"{verdict}: cross-encoder {record.ce_score:.2f}, p={record.p_relevant:.2f}"
+            parts = [f"similarity {record.similarity:.3f}"]
+            if record.query_score is not None:
+                parts.append(f"cross-encoder on query {record.query_score:.2f}")
+            if record.example_score is not None:
+                parts.append(f"on example {record.example} {record.example_score:.2f}")
+            return f"{verdict}: {', '.join(parts)}; p={record.p_relevant:.2f}"
         case "judge_skipped":
             if record.reason == "over_cap":
                 return "over the per-run judge cap, left for a later run"

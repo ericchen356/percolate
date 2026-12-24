@@ -4,7 +4,20 @@ from collections import Counter
 from datetime import timedelta
 
 import pytest
-from worlds import ACME, END, FILLER, FUNDING, QUAKE, T0, UPDATE, at, fixed_config, monitor, page
+from worlds import (
+    ACME,
+    END,
+    FILLER,
+    FUNDING,
+    QUAKE,
+    T0,
+    UPDATE,
+    at,
+    event_of,
+    fixed_config,
+    monitor,
+    page,
+)
 
 from percolate import fakes, ledger, runner
 
@@ -92,7 +105,13 @@ def test_warm_up_makes_the_same_judge_requests_as_the_replay(monkeypatch):
 
     def recording(self, requests):
         asked.extend(request.model_dump_json() for request in requests)
-        return judge(self, requests)
+        # An unusable answer leaves its copy group open, so the next copy is judged.
+        return [
+            v.model_copy(update={"status": "parse_error"})
+            if request.event.url.endswith("/unusable")
+            else v
+            for v, request in zip(judge(self, requests), requests, strict=True)
+        ]
 
     monkeypatch.setattr(fakes.FakeJudge, "judge", recording)
     pages = [
@@ -102,12 +121,21 @@ def test_warm_up_makes_the_same_judge_requests_as_the_replay(monkeypatch):
         page("paper.example/acme", 90, "Acme AI closes bigger round", UPDATE),
         page("blog.example/acme", 90, "Acme AI closes round, says blog", UPDATE + " It is big."),
         page("quake.example/n", 95, "Earthquake", "A strong earthquake hit the coast of Japan."),
+        page("wire.example/acme", 94, "Acme AI closes round", FUNDING),
+        page("wire.example/unusable", 96, "Acme AI raises debt funding", "A debt note."),
+        page("wire.example/copy", 97, "Acme AI raises debt funding", "A debt note."),
         END,
     ]
-    plain = runner.replay(pages, (ACME, QUAKE), fixed_config())
+    config = fixed_config(pull={"max_judged_per_run": 1})
+    plain = runner.replay(pages, (ACME, QUAKE), config)
     alone, asked[:] = Counter(asked), []
-    warmed = runner.replay(pages, (ACME, QUAKE), fixed_config(), warm_up=True)
+    warmed = runner.replay(pages, (ACME, QUAKE), config, warm_up=True)
     assert Counter(asked) == alone + alone
+    assert {r.reason for r in plain.records if r.type == "judge_skipped"} == {
+        "near_copy",
+        "over_cap",
+    }
+    assert "parse_error" in {r.verdict.status for r in plain.records if r.type == "judged"}
     assert any('"sent_facts":["' in request for request in alone)
     assert (warmed.alerts, warmed.records) == (plain.alerts, plain.records)
 
@@ -162,7 +190,7 @@ def test_pull_run_shape_follows_the_config():
     result = replay(*many, monitors=[ACME], paths=["pull"])
     first, second, *_ = records(result, "search_run", "pull")
     assert (first.k, second.k) == (10, 40)
-    assert second.already_seen == len(first.new_hits)
+    assert second.excluded == len(first.new_hits)
     assert (first.at - first.since).total_seconds() == 48 * 3600
     judged_per_run = [r for r in records(result, "judged", "pull") if r.at == second.at]
     assert len(judged_per_run) <= 10
@@ -181,9 +209,63 @@ def test_gated_pull_applies_the_cap_after_the_gate_and_scores_each_pair_once():
     assert len(scored) == len(set(scored))
     settled = records(result, "judged", "pull_gated")
     per_run = Counter(r.at for r in settled)
-    assert max(per_run.values()) == 1
-    # Three runs fit in the window, plus one after it: every page is judged in the end.
+    last = max(r.at for r in records(result, "search_run", "pull_gated"))
+    assert {n for at_time, n in per_run.items() if at_time != last} == {1}
     assert len(settled) == 4
+
+
+@pytest.mark.parametrize("path", ["pull", "pull_gated"])
+def test_the_last_run_has_no_cap_and_only_its_search_is_free(path):
+    news = [
+        page(f"n.example/{i}", 179, f"Acme AI raises {word} funding", f"A {word} note.")
+        for i, word in enumerate(["seed", "bridge", "growth", "debt"])
+    ]
+    result = replay(*news, monitors=[ACME], paths=[path], pull={"max_judged_per_run": 1})
+    judged = [r for r in records(result, "judged", path) if r.at > at(180)]
+    assert len(judged) >= 3
+    late = [r for r in result.records if r.at > at(180)]
+    assert {r.type for r in late if not r.charged} == {"search_run"}
+    assert all(r.charged for r in late if r.type != "search_run")
+
+
+@pytest.mark.parametrize("path", ["pull", "pull_gated"])
+def test_near_copies_do_not_use_up_the_cap(path):
+    copies = [
+        page(f"wire{i}.example/a", 1 + i / 10, "Acme AI closes round", FUNDING) for i in range(3)
+    ]
+    other = page("n.example/b", 2, "Acme AI raises debt funding", "A debt note.")
+    result = replay(*copies, other, monitors=[ACME], paths=[path], pull={"max_judged_per_run": 2})
+    skips = records(result, "judge_skipped", path)
+    assert [r.reason for r in skips].count("near_copy") == 2
+    if path == "pull_gated":
+        assert {r.reason for r in skips} == {"near_copy"}
+
+
+def test_ungated_pull_can_run_a_sample_of_push_type_monitors():
+    broad = monitor("any-acme", "Acme AI news", mtype="broad")
+    result = replay(ACME_PAGE, monitors=[ACME, QUAKE, broad], pull={"ungated_sample": 1})
+    routes = Counter(r.route for r in records(result, "monitor_routed", "pull"))
+    assert routes == {"pull": 1, "not_sampled": 2}
+    [ran] = {r.monitor_id for r in records(result, "search_run", "pull")}
+    assert ran != "any-acme"
+    assert len({r.monitor_id for r in records(result, "search_run", "pull_gated")}) == 3
+
+
+def test_the_gate_reads_the_query_and_the_nearest_example():
+    quake = monitor("quakes", "Seismic events", "Bridge opens", "Tremor shakes Gansu villages")
+    target = page("n.example/quake", 1, "Tremor shakes Gansu villages", "Houses fell.")
+    found = records(replay(target, monitors=[quake]), "candidate_scored")
+    [scored] = [r for r in found if r.event_id == event_of(target)]
+    assert (scored.example, scored.query_score, scored.example_score) == (1, 0.0, 1.0)
+    assert scored.score == 1.0 and scored.passed
+
+
+def test_the_similarity_scorer_uses_no_cross_encoder_on_either_gated_path():
+    result = replay(ACME_PAGE, rerank={"scorer": "similarity"})
+    for path in ("push", "pull_gated"):
+        assert ledger.CE_PAIR not in result.summary["paths"][path]["ops"]
+        scored = records(result, "candidate_scored", path)
+        assert scored and all(r.score == r.similarity for r in scored)
 
 
 def test_gated_pull_makes_the_same_cuts_as_push():
@@ -261,7 +343,8 @@ def test_bad_input_is_rejected():
 def test_operations_are_counted_once_per_unit_of_work():
     result = replay(ACME_PAGE, paths=["push"])
     ops = result.summary["paths"]["push"]["ops"]
-    assert ops[ledger.EMBED_PASSAGE] == ops[ledger.ANN_LOOKUP] == 3  # three one-passage pages
-    assert ops[ledger.CE_PAIR] == len(records(result, "candidate_scored"))
+    assert ops[ledger.EMBED_PASSAGE] == 3  # three one-passage pages
+    assert ops[ledger.ANN_COMPARISON] == 3 * 4  # against two monitors of two texts each
+    assert ops[ledger.CE_PAIR] == 2 * len(records(result, "candidate_scored"))
     assert ops[ledger.JUDGE_CALL] == len(records(result, "judged")) == 1
     assert T0 == result.records[0].at

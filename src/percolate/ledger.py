@@ -19,7 +19,7 @@ SEARCH = "search"
 EMBED_PASSAGE = "embed_passage"
 INDEX_PASSAGE = "index_passage"  # building pull's document index; reported, not charged
 EMBED_MONITOR = "embed_monitor"  # one-off setup; reported, not charged
-ANN_LOOKUP = "ann_lookup"
+ANN_COMPARISON = "ann_comparison"  # page vectors times monitor vectors, for a flat index
 CE_PAIR = "ce_pair"
 JUDGE_CALL = "judge_call"
 JUDGE_IN = "judge_in:"
@@ -32,7 +32,7 @@ class Base(Record):
     duration_s: float = 0.0
     duration_source: DurationSource | None = None
     ops: dict[str, int] = {}
-    charged: bool = True  # False for pull runs after the event window (D-016)
+    charged: bool = True  # False only for pull searches after the event window (D-025)
     event_id: str | None = None
     story_id: str | None = None
     monitor_id: str | None = None
@@ -43,6 +43,7 @@ class RunStarted(Base):
     type: Literal["run_started"] = "run_started"
     config_hash: str
     judge_config_hash: str
+    calibration: str | None = None  # hash of the fitted calibrator
     components: dict[str, str]
     window_start: UtcDatetime
     window_end: UtcDatetime
@@ -52,7 +53,7 @@ class MonitorRouted(Base):
     type: Literal["monitor_routed"] = "monitor_routed"
     query: str
     mtype: MonitorType
-    route: Literal["push", "pull"]
+    route: Literal["push", "pull", "not_sampled"]  # not_sampled: left out of ungated pull (D-029)
 
 
 class EventIngested(Base):
@@ -87,14 +88,20 @@ class SearchRun(Base):
     type: Literal["search_run"] = "search_run"
     since: UtcDatetime
     k: int
-    new_hits: tuple[tuple[str, float], ...]  # in rank order, without pages already seen
-    already_seen: int
-    below_min_score: tuple[str, ...] = ()  # pull_gated only: new hits cut before the gate
+    new_hits: tuple[tuple[str, float], ...]  # in rank order, without those below min_score
+    excluded: int  # pages settled in earlier runs, which the search skipped
+    # pull_gated only: hits cut before the gate, as ID prefixes in one string. A large run has
+    # millions of them.
+    below_min_score: str = ""
 
 
 class CandidateScored(Base):
     type: Literal["candidate_scored"] = "candidate_scored"
-    ce_score: float
+    similarity: float
+    example: int | None = None  # the monitor's example nearest to the page
+    query_score: float | None = None  # cross-encoder on the query and on that example
+    example_score: float | None = None
+    score: float  # what is calibrated
     p_relevant: float
     tau: float
     passed: bool
@@ -137,6 +144,7 @@ LedgerRecord = Annotated[
     | AlertSuppressed,
     Field(discriminator="type"),
 ]
+PREFIX = 10  # characters of an event ID that name it within a run
 _ADAPTER: TypeAdapter[LedgerRecord] = TypeAdapter(LedgerRecord)
 
 

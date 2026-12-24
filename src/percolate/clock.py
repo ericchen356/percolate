@@ -40,7 +40,9 @@ class LiveStopwatch:
         try:
             yield lap
         finally:
-            lap.seconds = time.perf_counter() - start
+            lap.seconds = time.perf_counter() - start + lap.replayed_s
+            if lap.replayed_s:
+                lap.source = "replayed"
 
 
 class FixedStopwatch:

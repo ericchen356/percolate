@@ -39,8 +39,9 @@ def vec(*rows):
     return np.array(rows, dtype=np.float32)
 
 
-def search(docs, query, vectors, k=10, since=T0 - WEEK, until=T0 + WEEK):
-    return docs.search(query, vectors, since, until, k)
+def search(docs, query, vectors, k=10, since=T0 - WEEK, until=T0 + WEEK, exclude=()):
+    texts = [query] if isinstance(query, str) else query
+    return docs.search(texts, vectors, since, until, k, exclude)
 
 
 def test_reciprocal_rank_fusion_by_hand():
@@ -95,6 +96,31 @@ def test_ties_do_not_depend_on_the_order_of_arrival():
         for name in names:
             docs.add(event(name, "same quake"), vec([1.0, 0.0]))
         assert [h.event_id for h in search(docs, "quake", vec([1.0, 0.0]), k=2)] == ["a", "b"]
+
+
+def test_seen_pages_do_not_use_up_places():
+    docs = index(fusion_depth=1)
+    docs.add(event("seen", "quake quake"), vec([1.0, 0.0]))
+    docs.add(event("next", "quake"), vec([0.6, 0.8]))
+    hits = search(docs, "quake", vec([1.0, 0.0]), k=1, exclude={"seen"})
+    assert [(h.event_id, h.score) for h in hits] == [("next", pytest.approx(2 / 61))]
+
+
+def test_bm25_searches_the_examples_too():
+    docs = index()
+    for name, text in (("a", "council"), ("b", "tremor in Gansu"), ("c", "library")):
+        docs.add(event(name, text), vec([1.0, 0.0]))
+    monitor = ["Seismic events", "Tremor shakes villages"]
+    assert search(docs, monitor, vec([1.0, 0.0]))[0].event_id == "b"
+
+
+def test_the_index_grows_without_losing_pages():
+    docs = index()
+    for number in range(40):
+        rows = [[1.0, 0.0]] * (number % 3 + 1)  # pages of one to three passages
+        docs.add(event(f"p{number:02}", f"word{number}", minutes=number), vec(*rows))
+    for number in (0, 17, 39):
+        assert search(docs, f"word{number}", vec([1.0, 0.0]))[0].event_id == f"p{number:02}"
 
 
 def test_empty_index_and_odd_queries():

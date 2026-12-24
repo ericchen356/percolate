@@ -15,7 +15,7 @@ def cost_by_operation(ops: Mapping[str, int], prices: Prices) -> dict[str, float
     unit = {
         ledger.SEARCH: prices.search,
         ledger.EMBED_PASSAGE: prices.embed_passage,
-        ledger.ANN_LOOKUP: prices.ann_lookup,
+        ledger.ANN_COMPARISON: prices.ann_per_million_vectors / 1e6,
         ledger.CE_PAIR: prices.ce_pair,
     }
     for model, price in prices.judge_per_mtok.items():

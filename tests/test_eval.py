@@ -122,7 +122,7 @@ def test_costs_by_hand():
         "search": 1000,
         "ce_pair": 10,
         "embed_passage": 4,
-        "ann_lookup": 4,
+        "ann_comparison": 4,
         "judge_call": 2,
         "judge_in:claude-haiku-5-5": 1_000_000,
         "judge_out:claude-haiku-5-5": 100_000,

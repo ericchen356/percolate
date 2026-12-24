@@ -1,63 +1,102 @@
-"""Cross-encoder + calibration + tau. Used by push and by the gated pull baseline (D-013)."""
+"""Relevance score + calibration + tau. Used by push and by the gated pull baseline (D-013)."""
 
 from collections.abc import Sequence
 from datetime import datetime
 from typing import NamedTuple
 
 from percolate import ledger
-from percolate.types import Calibrator, ChangeEvent, Ledger, Monitor, PathName, Reranker, Stopwatch
+from percolate.config import Rerank
+from percolate.stream.ingest import IngestedEvent
+from percolate.types import Calibrator, Ledger, Monitor, PathName, Reranker, Stopwatch, Vectors
+
+
+class Pair(NamedTuple):
+    item: IngestedEvent
+    monitor: Monitor
+    vectors: Vectors  # of the monitor: the query first, then its examples
 
 
 class Scored(NamedTuple):
-    ce_score: float
+    score: float
     p_relevant: float
     passed: bool
 
 
+class Match(NamedTuple):
+    similarity: float  # best pair of page vector and monitor vector
+    example: int | None  # the monitor's example nearest to the page
+
+
+def match(passages: Vectors, monitor: Vectors) -> Match:
+    best = (passages @ monitor.T).max(axis=0)
+    return Match(float(best.max()), int(best[1:].argmax()) if len(best) > 1 else None)
+
+
 class RelevanceGate:
+    """The cross-encoder reads the page against the query and against the nearest example, and
+    the higher score counts (D-027). The scorer `similarity` uses the embeddings alone."""
+
     def __init__(
         self,
         path: PathName,
-        tau: float,
+        config: Rerank,
         reranker: Reranker,
         calibrator: Calibrator,
         stopwatch: Stopwatch,
         log: Ledger,
     ) -> None:
         self._path: PathName = path
-        self._tau = tau
+        self._config = config
         self._reranker = reranker
         self._calibrator = calibrator
         self._stopwatch = stopwatch
         self._log = log
 
-    def score(
-        self, pairs: Sequence[tuple[ChangeEvent, Monitor]], *, at: datetime, charged: bool = True
-    ) -> tuple[list[Scored], float]:
+    def score(self, pairs: Sequence[Pair], *, at: datetime) -> tuple[list[Scored], float]:
         """Score a batch. Returns the results in order and the time the batch took."""
         if not pairs:
             return [], 0.0
         with self._stopwatch.measure() as lap:
-            raw = self._reranker.score([(m.query, f"{e.title}\n{e.new_text}") for e, m in pairs])
+            matches = [match(pair.item.vectors, pair.vectors) for pair in pairs]
+            read: list[list[float]] = [[] for _ in pairs]
+            if self._config.scorer == "cross_encoder":
+                texts = [_texts(pair, found) for pair, found in zip(pairs, matches, strict=True)]
+                flat = iter(self._reranker.score([t for each in texts for t in each], lap))
+                read = [[next(flat) for _ in each] for each in texts]
+            raw = [max(r) if r else m.similarity for r, m in zip(read, matches, strict=True)]
             calibrated = self._calibrator.predict(raw)
         results = []
-        for (event, monitor), ce, p in zip(pairs, raw, calibrated, strict=True):
-            scored = Scored(ce, p, p >= self._tau)
+        for pair, found, scores, value, p in zip(
+            pairs, matches, read, raw, calibrated, strict=True
+        ):
+            scored = Scored(value, p, p >= self._config.tau)
             results.append(scored)
             self._log.write(
                 ledger.CandidateScored(
                     path=self._path,
                     at=at,
-                    event_id=event.event_id,
-                    monitor_id=monitor.monitor_id,
-                    ce_score=ce,
+                    event_id=pair.item.event.event_id,
+                    monitor_id=pair.monitor.monitor_id,
+                    similarity=found.similarity,
+                    example=found.example,
+                    query_score=scores[0] if scores else None,
+                    example_score=scores[1] if len(scores) > 1 else None,
+                    score=value,
                     p_relevant=p,
-                    tau=self._tau,
+                    tau=self._config.tau,
                     passed=scored.passed,
-                    ops={ledger.CE_PAIR: 1},
-                    charged=charged,
-                    duration_s=lap.seconds,
+                    ops={ledger.CE_PAIR: len(scores)} if scores else {},
+                    # The batch is scored in one call, so its time is shared out evenly.
+                    duration_s=lap.seconds / len(pairs),
                     duration_source=lap.source,
                 )
             )
         return results, lap.seconds
+
+
+def _texts(pair: Pair, found: Match) -> list[tuple[str, str]]:
+    page = f"{pair.item.event.title}\n{pair.item.event.new_text}"
+    texts = [(pair.monitor.query, page)]
+    if found.example is not None:
+        texts.append((pair.monitor.examples[found.example], page))
+    return texts

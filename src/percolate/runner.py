@@ -34,6 +34,7 @@ from percolate.types import (
     Embedder,
     Judge,
     JudgeRequest,
+    Lap,
     Ledger,
     Monitor,
     MonitorIndex,
@@ -220,7 +221,7 @@ def search(
         parts.doc_index.add(item.event, item.vectors)
     vectors = parts.embedder.embed(texts, "query")
     since = until - timedelta(hours=config.pull.min_lookback_hours)
-    hits = parts.doc_index.search(texts[0], vectors, since, until, k)
+    hits = parts.doc_index.search(texts, vectors, since, until, k)
     return [(hit, events[hit.event_id]) for hit in hits]
 
 
@@ -284,7 +285,6 @@ class Step(NamedTuple):
     candidates: list[Candidate]
     at: datetime
     lead_s: float
-    charged: bool
 
 
 def _replay_path(
@@ -301,9 +301,7 @@ def _replay_path(
     stage = DecisionStage(path, by_id, events, parts.sent_state, parts.judge, log)
     alerts: list[Alert] = []
     for step in _steps(path, pages, monitors, config, parts, events, log):
-        alerts += stage.decide(
-            step.candidates, at=step.at, lead_s=step.lead_s, charged=step.charged
-        )
+        alerts += stage.decide(step.candidates, at=step.at, lead_s=step.lead_s)
     return alerts, log.records
 
 
@@ -315,7 +313,9 @@ class _Remembering:
         self._embedder = embedder
         self._known = known
 
-    def embed(self, texts: Sequence[str], kind: Literal["query", "passage"]) -> Vectors:
+    def embed(
+        self, texts: Sequence[str], kind: Literal["query", "passage"], lap: Lap | None = None
+    ) -> Vectors:
         key = (kind, tuple(texts))
         if key not in self._known:
             self._known[key] = self._embedder.embed(texts, kind)
@@ -362,7 +362,7 @@ def _fill_judge_cache(
             pairs = list(group)
             step = pairs[0][0]
             candidates = [candidate for _, candidate in pairs]
-            stage.decide(candidates, at=step.at, lead_s=step.lead_s, charged=step.charged)
+            stage.decide(candidates, at=step.at, lead_s=step.lead_s)
 
     pool = ThreadPoolExecutor(config.judge.concurrency)
     try:
@@ -397,20 +397,18 @@ def _steps(
         )
     )
     vectors: dict[str, Vectors] = {}
+    active = {m.monitor_id for m in monitors}
+    if path == "pull" and config.pull.ungated_sample is not None:
+        active = _sample(monitors, config.pull.ungated_sample, config.seed)
     for monitor in monitors:
+        if monitor.monitor_id not in active:
+            log.write(_routed(path, start, monitor, "not_sampled"))
+            continue
         texts = [monitor.query, *monitor.examples]
         vectors[monitor.monitor_id] = parts.embedder.embed(texts, "query")
-        log.write(
-            ledger.MonitorRouted(
-                path=path,
-                at=start,
-                monitor_id=monitor.monitor_id,
-                query=monitor.query,
-                mtype=monitor.mtype,
-                route="push" if path == "push" and monitor.mtype == "push" else "pull",
-                ops={ledger.EMBED_MONITOR: len(texts)},
-            )
-        )
+        route = "push" if path == "push" and monitor.mtype == "push" else "pull"
+        log.write(_routed(path, start, monitor, route, {ledger.EMBED_MONITOR: len(texts)}))
+    monitors = [m for m in monitors if m.monitor_id in active]
 
     ingestor = Ingestor(
         path,
@@ -422,11 +420,11 @@ def _steps(
         stopwatch,
         log,
     )
-    gate = RelevanceGate(path, config.rerank.tau, parts.reranker, parts.calibrator, stopwatch, log)
+    gate = RelevanceGate(path, config.rerank, parts.reranker, parts.calibrator, stopwatch, log)
     clock = SimClock(start)
 
     if path == "push":
-        # Monitors routed to pull are logged but not run here; the router arrives in M3.
+        # Monitors routed to pull are logged but not run here, until there is a router.
         matcher = PushMatcher(config, parts.monitor_index, gate, stopwatch, log)
         matcher.add_monitors([(m, vectors[m.monitor_id]) for m in monitors if m.mtype == "push"])
         for page in pages:
@@ -434,7 +432,7 @@ def _steps(
             if item := ingestor.ingest(page):
                 events[item.event.event_id] = item
                 candidates, lead_s = matcher.match(item)
-                yield Step(candidates, clock.now(), lead_s, True)
+                yield Step(candidates, clock.now(), lead_s)
         return
 
     searcher = PullSearcher(
@@ -457,9 +455,34 @@ def _steps(
                 parts.doc_index.add(ingested.event, ingested.vectors)
         else:
             clock.advance_to(item.at)
-            charged = item.at <= end
-            candidates, lead_s = searcher.search(item, charged=charged)
-            yield Step(candidates, clock.now(), lead_s, charged)
+            # The last run of each monitor is the one at or after the end of the window.
+            candidates, lead_s = searcher.search(item, last=item.at >= end, charged=item.at <= end)
+            yield Step(candidates, clock.now(), lead_s)
+
+
+def _routed(
+    path: PathName,
+    at: datetime,
+    monitor: Monitor,
+    route: Literal["push", "pull", "not_sampled"],
+    ops: dict[str, int] | None = None,
+) -> ledger.MonitorRouted:
+    return ledger.MonitorRouted(
+        path=path,
+        at=at,
+        monitor_id=monitor.monitor_id,
+        query=monitor.query,
+        mtype=monitor.mtype,
+        route=route,
+        ops=ops or {},
+    )
+
+
+def _sample(monitors: Sequence[Monitor], size: int, seed: int) -> set[str]:
+    """Push-type monitors for ungated pull (D-029). The same ones for the same seed."""
+    push = [m.monitor_id for m in monitors if m.mtype == "push"]
+    push.sort(key=lambda m: (ids.stable_bucket(m, 2**32, f"sample-{seed}"), m))
+    return set(push[:size])
 
 
 def _in_time_order(pages: Sequence[PageVersion], runs: Any) -> list[PageVersion | ScheduledRun]:

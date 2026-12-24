@@ -6,11 +6,14 @@ something repeatable. No result from a fake says anything about push against pul
 
 import difflib
 import re
-from collections.abc import Sequence
+from array import array
+from collections import defaultdict
+from collections.abc import Collection, Hashable, Sequence
 from datetime import datetime, timedelta
 from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 
 from percolate import ids
 from percolate.config import Config
@@ -18,6 +21,7 @@ from percolate.types import (
     ChangeEvent,
     DocHit,
     JudgeRequest,
+    Lap,
     ModelUsage,
     MonitorHit,
     SentRecord,
@@ -93,7 +97,9 @@ class FakeEmbedder:
     def __init__(self, dim: int) -> None:
         self._dim = dim
 
-    def embed(self, texts: Sequence[str], kind: Literal["query", "passage"]) -> Vectors:
+    def embed(
+        self, texts: Sequence[str], kind: Literal["query", "passage"], lap: Lap | None = None
+    ) -> Vectors:
         matrix = np.zeros((len(texts), self._dim), dtype=np.float32)
         for row, text in enumerate(texts):
             for word in words(text):
@@ -118,13 +124,37 @@ class FakeMonitorIndex:
 
 
 class FakeReranker:
-    def score(self, pairs: Sequence[tuple[str, str]]) -> list[float]:
+    def score(self, pairs: Sequence[tuple[str, str]], lap: Lap | None = None) -> list[float]:
         return [overlap(query, text) for query, text in pairs]
 
 
 class FakeCalibrator:
     def predict(self, scores: Sequence[float]) -> list[float]:
         return [min(max(s, 0.0), 1.0) for s in scores]
+
+
+class _Overlap:
+    """How many items a set shares with each earlier set, without comparing them one by one."""
+
+    def __init__(self) -> None:
+        self._holders: dict[Hashable, array[int]] = {}
+        self._sizes: array[int] = array("q")
+
+    def shared(self, items: set) -> NDArray[np.int64]:
+        rows = [np.array(self._holders[x], dtype=np.int64) for x in items if x in self._holders]
+        return np.bincount(np.concatenate(rows or [_NONE]), minlength=len(self._sizes))
+
+    def jaccard(self, items: set) -> NDArray[np.float64]:
+        shared = self.shared(items)
+        return shared / np.maximum(len(items) + np.array(self._sizes) - shared, 1)
+
+    def add(self, items: set) -> None:
+        for item in items:
+            self._holders.setdefault(item, array("q")).append(len(self._sizes))
+        self._sizes.append(len(items))
+
+
+_NONE = np.empty(0, dtype=np.int64)
 
 
 class FakeStoryClusterer:
@@ -134,47 +164,58 @@ class FakeStoryClusterer:
         self._window = timedelta(hours=window_hours)
         self._near_copy = near_copy
         self._cluster = cluster
-        self._members: list[tuple[ChangeEvent, StoryAssignment, set, set, set]] = []
+        self._members: list[tuple[ChangeEvent, StoryAssignment, set[str]]] = []
+        self._pages: dict[str, list[int]] = defaultdict(list)  # members of each URL
+        self._bags, self._shingles = _Overlap(), _Overlap()
 
     def assign(self, event: ChangeEvent, vectors: Vectors) -> StoryAssignment:
         text = f"{event.title} {event.new_text}"
         tokens = words(text)
         bag, shingles = set(tokens), set(zip(tokens, tokens[1:], tokens[2:], strict=False))
         figures = numbers(text)
-        best: tuple[float, StoryAssignment] | None = None
-        for other, assigned, other_bag, other_shingles, other_figures in self._members:
-            if event.time_seen - other.time_seen > self._window:
-                continue
-            copy = jaccard(shingles, other_shingles)
-            if copy >= self._near_copy and figures == other_figures:
-                found = assigned.model_copy(update={"tier": "near_copy", "similarity": copy})
-                return self._remember(event, found, bag, shingles, figures)
+        found = self._find(event, bag, shingles, figures) or StoryAssignment(
+            story_id=ids.story_id(event.event_id),
+            tier="new",
+            similarity=0.0,
+            copy_group=event.event_id,
+        )
+        self._pages[event.url].append(len(self._members))
+        self._members.append((event, found, figures))
+        self._bags.add(bag)
+        self._shingles.add(shingles)
+        return found
+
+    def _find(
+        self, event: ChangeEvent, bag: set, shingles: set, figures: set[str]
+    ) -> StoryAssignment | None:
+        if not self._members:
+            return None
+
+        def recent(row: int) -> bool:
+            return event.time_seen - self._members[row][0].time_seen <= self._window
+
+        copies = self._shingles.jaccard(shingles)
+        for row in np.flatnonzero(copies >= self._near_copy).tolist():
+            _, assigned, other_figures = self._members[row]
+            if recent(row) and figures == other_figures:
+                update = {"tier": "near_copy", "similarity": float(copies[row])}
+                return assigned.model_copy(update=update)
+        similarity = self._bags.jaccard(bag)
+        if event.is_update and bag:
             # An edit carries only its changed paragraph, so against its own page the
             # question is whether that paragraph belongs, not whether the texts are alike.
-            same_page = event.is_update and event.url == other.url
-            similarity = containment(bag, other_bag) if same_page else jaccard(bag, other_bag)
-            if similarity >= self._cluster and (best is None or similarity > best[0]):
-                best = similarity, assigned
-        if best:
-            similarity, assigned = best
-            found = StoryAssignment(
-                story_id=assigned.story_id,
-                tier="cluster",
-                similarity=similarity,
-                copy_group=event.event_id,
-            )
-        else:
-            found = StoryAssignment(
-                story_id=ids.story_id(event.event_id),
-                tier="new",
-                similarity=0.0,
-                copy_group=event.event_id,
-            )
-        return self._remember(event, found, bag, shingles, figures)
-
-    def _remember(self, event: ChangeEvent, a: StoryAssignment, bag: set, sh: set, figures: set):
-        self._members.append((event, a, bag, sh, figures))
-        return a
+            own = self._pages[event.url]
+            similarity[own] = self._bags.shared(bag)[own] / len(bag)
+        rows = [r for r in np.flatnonzero(similarity >= self._cluster).tolist() if recent(r)]
+        if not rows:
+            return None
+        best = max(rows, key=lambda row: (similarity[row], -row))  # the earliest of equals
+        return StoryAssignment(
+            story_id=self._members[best][1].story_id,
+            tier="cluster",
+            similarity=float(similarity[best]),
+            copy_group=event.event_id,
+        )
 
 
 class FakeSentState:
@@ -277,12 +318,18 @@ class FakeDocIndex:
         self._docs.append((event, vectors, set(words(f"{event.title} {event.new_text}"))))
 
     def search(
-        self, query: str, vectors: Vectors, since: datetime, until: datetime, k: int
+        self,
+        texts: Sequence[str],
+        vectors: Vectors,
+        since: datetime,
+        until: datetime,
+        k: int,
+        exclude: Collection[str] = (),
     ) -> list[DocHit]:
-        wanted = set(words(query))
+        wanted = set(words(texts[0]))
         hits = []
         for event, passages, bag in self._docs:
-            if since <= event.time_seen <= until:
+            if since <= event.time_seen <= until and event.event_id not in exclude:
                 dense = float((passages @ vectors.T).max())
                 hits.append(DocHit(event.event_id, dense + len(wanted & bag) / len(wanted)))
         return sorted(hits, key=lambda h: (-h.score, h.event_id))[:k]

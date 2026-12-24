@@ -100,7 +100,7 @@ class Ingestor:
         )
         texts = passages(event, self._config.chunk_words, self._config.max_vectors_per_change)
         with self._stopwatch.measure() as embedded:
-            vectors = self._embedder.embed(texts, "passage")
+            vectors = self._embedder.embed(texts, "passage", embedded)
         self._log.write(
             ledger.EventIngested(
                 **key,

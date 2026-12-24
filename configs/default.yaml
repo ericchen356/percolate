@@ -36,12 +36,17 @@ embed:
 
 match:
   top_k: 50                  # sets the cross-encoder pairs per change, push's main cost
-  min_score: 0.75            # placeholder for E5, keeps about 34% of the fixture's pairs; M2 tunes it
+  min_score: 0.80            # keeps every dev positive and 2.3% of the pairs; 0.82 loses the first
 
-rerank:
+rerank:                      # the gate of push and gated pull
+  scorer: cross_encoder      # cross_encoder | similarity (E5 alone, to measure what the first adds)
   model: cross-encoder/ms-marco-MiniLM-L-6-v2
+  revision: 233902d25c440f23af6f7d6e94d2946bac0bee0a
+  device: cpu
   batch_size: 64
-  tau: 0.5                   # placeholder; chosen on dev monitors in M2
+  calibration: configs/calibration/cross_encoder.json  # written by `percolate calibrate`
+  recall_target: 0.95        # share of ungated pull's dev recall that tau must keep (D-027)
+  tau: 0.5                   # placeholder until the first fit
 
 stories:
   window_hours: 48
@@ -71,6 +76,7 @@ pull:                        # follows Exa Monitors v2 (context doc 15)
   first_run_candidates: 10
   later_run_candidates: 40
   max_judged_per_run: 10
+  ungated_sample: null       # number of push-type monitors that ungated pull runs; null = all (D-029)
   fusion_depth: 100          # results taken from BM25 and from dense search before fusion
   rrf_k: 60                  # the usual constant of reciprocal rank fusion
 
@@ -92,7 +98,7 @@ prices:                      # USD (D-007)
   pull_run_all_in: 0.002     # Exa Monitors list price per run, a reference line only
   embed_passage: 1.5e-7      # assumption: 1k passages/s on a $0.526/h GPU
   ce_pair: 1.5e-7            # assumption: 1k pairs/s on the same GPU
-  ann_lookup: 1.4e-8         # assumption: 1 ms of a $0.05/h vCPU
+  ann_per_million_vectors: 9.7e-7  # measured 70 ms per million, on a $0.05/h vCPU (D-026)
   judge_per_mtok:
     claude-haiku-5-5: {input: 0.10, output: 0.50}
     claude-sonnet-5-6: {input: 2.00, output: 10.00}

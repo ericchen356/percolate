@@ -73,8 +73,13 @@ class Match(Section):
 
 
 class Rerank(Section):
+    scorer: Literal["cross_encoder", "similarity"]
     model: str
+    revision: str
+    device: str
     batch_size: PositiveInt
+    calibration: Path
+    recall_target: float = Share
     tau: float = Field(ge=0, le=1)
 
 
@@ -109,6 +114,7 @@ class Pull(Section):
     first_run_candidates: PositiveInt
     later_run_candidates: PositiveInt
     max_judged_per_run: PositiveInt
+    ungated_sample: PositiveInt | None
     rrf_k: PositiveInt
     fusion_depth: PositiveInt
 
@@ -144,7 +150,7 @@ class Prices(Section):
     pull_run_all_in: PositiveFloat
     embed_passage: PositiveFloat
     ce_pair: PositiveFloat
-    ann_lookup: PositiveFloat
+    ann_per_million_vectors: PositiveFloat
     judge_per_mtok: dict[str, TokenPrice]
 
 

@@ -14,5 +14,8 @@ components:
 match:
   min_score: 0.2             # the fake embedder's similarities start at 0
 
+rerank:
+  tau: 0.5                   # the fake score is a share of shared words
+
 judge:
   prompt_version: fake-1

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from percolate import ledger
 from percolate.config import Config
-from percolate.gate import RelevanceGate
+from percolate.gate import Pair, RelevanceGate
 from percolate.stream.ingest import IngestedEvent
 from percolate.types import Candidate, Ledger, Monitor, MonitorIndex, Stopwatch, Vectors
 
@@ -23,11 +23,13 @@ class PushMatcher:
         self._gate = gate
         self._stopwatch = stopwatch
         self._log = log
-        self._monitors: dict[str, Monitor] = {}
+        self._monitors: dict[str, tuple[Monitor, Vectors]] = {}
+        self._indexed = 0  # monitor vectors in the index
 
     def add_monitors(self, monitors: Sequence[tuple[Monitor, Vectors]]) -> None:
         for monitor, vectors in monitors:
-            self._monitors[monitor.monitor_id] = monitor
+            self._monitors[monitor.monitor_id] = monitor, vectors
+            self._indexed += len(vectors)
             self._index.add(monitor.monitor_id, vectors)
 
     def match(self, item: IngestedEvent) -> tuple[list[Candidate], float]:
@@ -43,21 +45,21 @@ class PushMatcher:
                 hits=tuple((hit.monitor_id, hit.score) for hit in returned),
                 top_k=self._config.top_k,
                 min_score=self._config.min_score,
-                ops={ledger.ANN_LOOKUP: len(item.vectors)},
+                ops={ledger.ANN_COMPARISON: len(item.vectors) * self._indexed},
                 duration_s=lap.seconds,
                 duration_source=lap.source,
             )
         )
         hits = [hit for hit in returned if hit.score >= self._config.min_score]
-        pairs = [(event, self._monitors[hit.monitor_id]) for hit in hits]
+        pairs = [Pair(item, *self._monitors[hit.monitor_id]) for hit in hits]
         scores, gate_s = self._gate.score(pairs, at=event.time_seen)
         candidates = [
             Candidate(
                 event_id=event.event_id,
                 monitor_id=hit.monitor_id,
                 path="push",
-                ann_score=hit.score,
-                ce_score=scored.ce_score,
+                similarity=hit.score,
+                score=scored.score,
                 p_relevant=scored.p_relevant,
             )
             for hit, scored in zip(hits, scores, strict=True)

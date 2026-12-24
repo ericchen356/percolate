@@ -42,7 +42,7 @@ class DecisionStage:
         self._log = log
 
     def decide(
-        self, candidates: Sequence[Candidate], *, at: datetime, lead_s: float, charged: bool = True
+        self, candidates: Sequence[Candidate], *, at: datetime, lead_s: float
     ) -> list[Alert]:
         """Judge the candidates and return the alerts sent.
 
@@ -62,7 +62,7 @@ class DecisionStage:
         while lanes:
             batch: list[tuple[tuple[str, str], IngestedEvent]] = []
             for key in list(lanes):
-                item = self._next_to_judge(key, lanes[key], at, charged)
+                item = self._next_to_judge(key, lanes[key], at)
                 if item is None:
                     del lanes[key]
                 else:
@@ -80,15 +80,15 @@ class DecisionStage:
             ]
             for (key, item), verdict in zip(batch, self._judge.judge(requests), strict=True):
                 waited[key] += verdict.duration_s
-                self._log_verdict(verdict, at, charged)
+                self._log_verdict(verdict, at)
                 if verdict.status == "ok":
                     self._state.mark_judged(*key, item.story.copy_group)
-                if alert := self._act(item, verdict, at, waited[key], charged):
+                if alert := self._act(item, verdict, at, waited[key]):
                     alerts.append(alert)
         return alerts
 
     def _next_to_judge(
-        self, key: tuple[str, str], lane: list[IngestedEvent], at: datetime, charged: bool
+        self, key: tuple[str, str], lane: list[IngestedEvent], at: datetime
     ) -> IngestedEvent | None:
         monitor_id, story_id = key
         while lane:
@@ -104,12 +104,11 @@ class DecisionStage:
                     monitor_id=monitor_id,
                     reason="near_copy",
                     copy_group=item.story.copy_group,
-                    charged=charged,
                 )
             )
         return None
 
-    def _log_verdict(self, verdict: Verdict, at: datetime, charged: bool) -> None:
+    def _log_verdict(self, verdict: Verdict, at: datetime) -> None:
         # Cache hits are charged too: a cache is a development saving, not a saving of the path.
         ops = Counter({ledger.JUDGE_CALL: 1})
         for usage in verdict.usage:
@@ -125,14 +124,13 @@ class DecisionStage:
                 judge_config_hash=self._judge.config_hash,
                 verdict=verdict,
                 ops=ops,
-                charged=charged,
                 duration_s=verdict.duration_s,
                 duration_source=verdict.duration_source,
             )
         )
 
     def _act(
-        self, item: IngestedEvent, verdict: Verdict, at: datetime, elapsed_s: float, charged: bool
+        self, item: IngestedEvent, verdict: Verdict, at: datetime, elapsed_s: float
     ) -> Alert | None:
         event = item.event
         facts = verdict.facts or (event.title,)
@@ -144,7 +142,6 @@ class DecisionStage:
             "event_id": event.event_id,
             "story_id": verdict.story_id,
             "monitor_id": verdict.monitor_id,
-            "charged": charged,
         }
         reasons = verdict.failed_checks
         if not reasons:

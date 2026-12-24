@@ -62,7 +62,8 @@ def test_count_ops_separates_charged_work():
         return ledger.CandidateScored(
             path="pull",
             at=T0,
-            ce_score=1,
+            similarity=1,
+            score=1,
             p_relevant=1,
             tau=0.5,
             passed=True,
