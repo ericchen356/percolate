@@ -3,7 +3,7 @@
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from percolate import fakes, ids, ledger
@@ -13,6 +13,7 @@ from percolate.decide import DecisionStage
 from percolate.gate import RelevanceGate
 from percolate.monitors.state import SqliteSentState
 from percolate.pull.cron import CronScheduler, PullSearcher
+from percolate.pull.doc_index import HybridDocIndex
 from percolate.push.embed import E5Embedder
 from percolate.push.pipeline import PushMatcher
 from percolate.stream.diff import BlockDiffer
@@ -20,7 +21,9 @@ from percolate.stream.ingest import IngestedEvent, Ingestor
 from percolate.types import (
     Alert,
     Calibrator,
+    ChangeEvent,
     Differ,
+    DocHit,
     DocIndex,
     Embedder,
     Judge,
@@ -37,7 +40,7 @@ from percolate.types import (
 )
 
 ALL_PATHS: tuple[PathName, ...] = ("push", "pull", "pull_gated")
-BUILT = {"differ", "embedder", "sent_state"}  # stages that have a real implementation
+BUILT = {"differ", "embedder", "sent_state", "doc_index"}  # stages that have a real implementation
 
 
 @dataclass(frozen=True)
@@ -83,7 +86,9 @@ def build_components(config: Config, stopwatch: Stopwatch) -> Components:
             if kinds.sent_state == "real"
             else fakes.FakeSentState(config.state.ttl_days)
         ),
-        doc_index=fakes.FakeDocIndex(),
+        doc_index=(
+            HybridDocIndex(config.pull) if kinds.doc_index == "real" else fakes.FakeDocIndex()
+        ),
         judge=fakes.FakeJudge(config, stopwatch),
     )
 
@@ -139,6 +144,34 @@ def replay(
         "paths": {path: summarize(path, alerts, records) for path in paths},
     }
     return RunResult(alerts, records, summary)
+
+
+def search(
+    pages: Sequence[PageVersion], config: Config, texts: Sequence[str], at: datetime | None, k: int
+) -> list[tuple[DocHit, ChangeEvent]]:
+    """What pull's document search returns for one monitor (query first, then its examples)."""
+    stopwatch = build_stopwatch(config)
+    parts = build_components(config, stopwatch)
+    ingestor = Ingestor(
+        "pull",
+        config,
+        parts.differ,
+        parts.embedder,
+        parts.story_clusterer,
+        parts.sent_state,
+        stopwatch,
+        ledger.MemoryLedger(),
+    )
+    until = at or max(page.time_seen for page in pages)
+    events: dict[str, ChangeEvent] = {}
+    for page in sorted(pages, key=lambda page: page.time_seen):
+        if page.time_seen <= until and (item := ingestor.ingest(page)):
+            events[item.event.event_id] = item.event
+            parts.doc_index.add(item.event, item.vectors)
+    vectors = parts.embedder.embed(texts, "query")
+    since = until - timedelta(hours=config.pull.min_lookback_hours)
+    hits = parts.doc_index.search(texts[0], vectors, since, until, k)
+    return [(hit, events[hit.event_id]) for hit in hits]
 
 
 def summarize(

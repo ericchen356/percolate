@@ -135,6 +135,15 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Traps: Runs after the last page exist so that late news is found. Their operations are marked uncharged, or pull would pay for time that push does not cover. When push gains a filter or a richer query, pull needs it too (D-018).
 - Status: real, on fake stages
 
+## src/percolate/pull/doc_index.py
+- Role: hybrid search over the changes seen so far: BM25 and dense, fused by rank
+- Run alone: `percolate search "<query>" [--example "..."] [--at <time>] [-k N]`
+- Config keys: `pull.rrf_k`, `pull.fusion_depth`
+- Ledger events: none (cron logs `search_run`)
+- Tests: `test_doc_index.py`
+- Traps: `add` rebuilds the BM25 index and copies the vectors. That is fine for the fixture and too slow for the M2 slice. Dense search always returns something, so a hit does not mean the page is relevant.
+- Status: real
+
 ## src/percolate/runner.py
 - Role: builds the stages, replays each path separately
 - Run alone: `percolate replay --path both`
@@ -195,7 +204,6 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 
 | Module | Milestone |
 |---|---|
-| pull/doc_index.py | M1 |
 | judge/judge.py | M1 |
 | push/monitor_index.py | M2 |
 | push/rerank.py | M2 |

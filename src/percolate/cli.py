@@ -1,5 +1,6 @@
 """The `percolate` command: the levers described in docs/AGENT_WORKFLOW.md §3.1."""
 
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -123,6 +124,30 @@ def compare(
         comparing.report(_load(run), search_price=search_price, show_misses=misses) for run in runs
     ]
     typer.echo("\n\n".join(reports))
+
+
+@app.command()
+def search(
+    query: Annotated[str, typer.Argument(help="A monitor query.")],
+    example: Annotated[
+        list[str] | None, typer.Option(help="An example headline. Can be repeated.")
+    ] = None,
+    fixture: Annotated[str, typer.Option(help="Folder under paths.fixtures.")] = "tiny",
+    at: Annotated[
+        str | None, typer.Option(help="Search as of this ISO time. Default: the last page.")
+    ] = None,
+    k: Annotated[int, typer.Option("-k", help="Number of results.")] = 10,
+    fakes: Annotated[bool, typer.Option("--fakes", help="Use a fake for every stage.")] = False,
+) -> None:
+    """Show what pull's document search returns for a query."""
+    config = load_config(overlay=FAKES if fakes else None)
+    pages = load_pages(_fixture(config.paths.fixtures / fixture) / "pages.jsonl")
+    when = datetime.fromisoformat(at) if at else None
+    if when is not None and when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    for hit, event in runner.search(pages, config, [query, *(example or [])], when, k):
+        seen = f"{event.time_seen:%m-%d %H:%M}"
+        typer.echo(f"{hit.score:.4f}  {event.event_id[:12]}  {seen}  {event.title}")
 
 
 @app.command("freeze-split")
