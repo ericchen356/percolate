@@ -1,0 +1,6 @@
+# Overlay for the ablation: push and gated pull decide on the E5 similarity alone. Both paths
+# change together, so the comparison between them stays fair (D-013).
+rerank:
+  scorer: similarity
+  calibration: configs/calibration/similarity.json
+  tau: 0.2436

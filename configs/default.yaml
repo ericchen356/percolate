@@ -11,7 +11,7 @@ components:
   embedder: real
   monitor_index: real
   reranker: real
-  calibrator: fake
+  calibrator: real
   story_clusterer: fake
   sent_state: real
   doc_index: real
@@ -46,7 +46,7 @@ rerank:                      # the gate of push and gated pull
   batch_size: 64
   calibration: configs/calibration/cross_encoder.json  # written by `percolate calibrate`
   recall_target: 0.95        # share of ungated pull's dev recall that tau must keep (D-027)
-  tau: 0.5                   # placeholder until the first fit
+  tau: 0.3603                # from `percolate calibrate`, dev monitors only; keeps 31 of 32 pieces of news
 
 stories:
   window_hours: 48
