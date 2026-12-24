@@ -1,5 +1,6 @@
 """Builds the components, wires both paths and replays recorded pages on a simulated clock."""
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
@@ -95,6 +96,15 @@ def replay(
     late = [m.monitor_id for m in monitors if m.created_at > pages[0].time_seen]
     if late:
         raise ValueError(f"monitors created after the replay starts: {', '.join(late)}")
+
+    repeated = [m for m, n in Counter(m.monitor_id for m in monitors).items() if n > 1]
+    if repeated:
+        raise ValueError(f"monitor IDs used more than once: {', '.join(repeated)}")
+    stuck = [
+        m.monitor_id for m in monitors if m.schedule is not None and m.schedule <= timedelta(0)
+    ]
+    if stuck:
+        raise ValueError(f"schedules must be positive: {', '.join(stuck)}")
 
     alerts: list[Alert] = []
     records: list[ledger.LedgerRecord] = []
@@ -193,7 +203,7 @@ def _replay_path(
     searcher = PullSearcher(
         path,
         config,
-        {m.monitor_id: (m, vectors[m.monitor_id][0]) for m in monitors},
+        {m.monitor_id: (m, vectors[m.monitor_id]) for m in monitors},
         events,
         parts.doc_index,
         gate if path == "pull_gated" else None,

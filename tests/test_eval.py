@@ -167,6 +167,21 @@ def test_report_reprices_without_a_rerun(run):
     assert cells(base, "pipeline latency p50 / p95")[0] == "3s"
 
 
+def test_report_states_its_scope_and_never_lists_heldout_misses(run):
+    run.alerts.clear()
+    text = compare.report(run, show_misses=True)
+    assert "3 changes (1.0 per hour)" in text
+    assert "for this change rate and these monitors only" in text
+    split = split_monitors({m: "push" for m in ("acme-funding", "acme-2", "quakes")}, 0.1, 7)
+    assert set(split.values()) == {"heldout"}
+    assert "acme-funding" not in text and "acme-2" not in text
+
+
+def test_durations_are_readable():
+    shown = [compare._duration(s) for s in (0.0061, 3, 1420, 22800)]
+    assert shown == ["6.1ms", "3s", "23.7min", "6.33h"]
+
+
 def test_report_without_labels(run, tmp_path):
     (tmp_path / "fixture/labels.jsonl").unlink()
     assert "no labels" in compare.report(run)

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 from percolate import ids
+from percolate.ledger import read_lines
 from percolate.stream.replay import load_pages
 from percolate.types import Record
 
@@ -38,5 +39,5 @@ def load_labels(fixture: Path) -> list[ResolvedLabel] | None:
         page.key: ids.event_id(page.url, ids.content_hash(page.text))
         for page in load_pages(fixture / "pages.jsonl")
     }
-    labels = [Label.model_validate_json(line) for line in path.read_text().splitlines()]
+    labels = [Label.model_validate_json(line) for line in read_lines(path)]
     return [ResolvedLabel(event_id=event_ids[label.page], label=label) for label in labels]

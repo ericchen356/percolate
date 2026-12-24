@@ -134,6 +134,8 @@ def test_passages_put_title_and_lead_first_and_are_capped():
     assert source_delay(event) is None
     earlier = event.model_copy(update={"published": T0 - timedelta(minutes=5)})
     assert source_delay(earlier) == 300
+    date_only = event.model_copy(update={"published": T0, "time_seen": T0 + timedelta(hours=9)})
+    assert source_delay(date_only) is None
     later = event.model_copy(update={"published": T0 + timedelta(minutes=5)})
     assert source_delay(later) is None
 

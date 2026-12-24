@@ -237,7 +237,7 @@ class FakeJudge:
             published = payload["published"]
             age = (
                 datetime.fromisoformat(payload["time_seen"]) - datetime.fromisoformat(published)
-                if published
+                if published and not payload["is_update"]
                 else timedelta(0)
             )
         return Verdict(
@@ -277,12 +277,12 @@ class FakeDocIndex:
         self._docs.append((event, vectors, set(words(f"{event.title} {event.new_text}"))))
 
     def search(
-        self, query: str, vector: Vectors, since: datetime, until: datetime, k: int
+        self, query: str, vectors: Vectors, since: datetime, until: datetime, k: int
     ) -> list[DocHit]:
         wanted = set(words(query))
         hits = []
-        for event, vectors, bag in self._docs:
+        for event, passages, bag in self._docs:
             if since <= event.time_seen <= until:
-                dense = float((vectors @ vector.reshape(-1)).max())
+                dense = float((passages @ vectors.T).max())
                 hits.append(DocHit(event.event_id, dense + len(wanted & bag) / len(wanted)))
         return sorted(hits, key=lambda h: (-h.score, h.event_id))[:k]

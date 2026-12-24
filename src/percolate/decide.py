@@ -4,7 +4,7 @@ Everything here depends only on the candidates and simulated time, so push and p
 differ in what triggers them and in how they find candidates.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 
@@ -102,6 +102,7 @@ class DecisionStage:
                     event_id=item.event.event_id,
                     story_id=story_id,
                     monitor_id=monitor_id,
+                    reason="near_copy",
                     copy_group=item.story.copy_group,
                     charged=charged,
                 )
@@ -110,10 +111,10 @@ class DecisionStage:
 
     def _log_verdict(self, verdict: Verdict, at: datetime, charged: bool) -> None:
         # Cache hits are charged too: a cache is a development saving, not a saving of the path.
-        ops = {ledger.JUDGE_CALL: 1}
+        ops = Counter({ledger.JUDGE_CALL: 1})
         for usage in verdict.usage:
-            ops[ledger.JUDGE_IN + usage.model] = usage.input_tokens
-            ops[ledger.JUDGE_OUT + usage.model] = usage.output_tokens
+            ops[ledger.JUDGE_IN + usage.model] += usage.input_tokens
+            ops[ledger.JUDGE_OUT + usage.model] += usage.output_tokens
         self._log.write(
             ledger.Judged(
                 path=self._path,

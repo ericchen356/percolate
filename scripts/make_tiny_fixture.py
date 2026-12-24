@@ -80,7 +80,7 @@ def fetch() -> None:
 
 def build() -> None:
     articles = {}
-    for line in ARTICLES.read_text().splitlines():
+    for line in ARTICLES.open():
         row = json.loads(line)
         articles[row["url"]] = row
     pages = []
@@ -89,7 +89,7 @@ def build() -> None:
         text = " ".join(row["text"].split()[:MAX_WORDS])
         page = {"key": key, "url": url, "source": "ccnews", "time_seen": row["time_seen"]}
         pages.append({**page, "published": None, "title": row["title"], "text": text})
-    for line in (FIXTURE / "handwritten.jsonl").read_text().splitlines():
+    for line in (FIXTURE / "handwritten.jsonl").open():
         pages.append(json.loads(line))
     pages.sort(key=lambda p: (p["time_seen"], p["key"]))
     lines = [json.dumps(p, ensure_ascii=False) for p in pages]

@@ -78,10 +78,9 @@ class StoryAssigned(Base):
 
 class MonitorsMatched(Base):
     type: Literal["monitors_matched"] = "monitors_matched"
-    hits: tuple[tuple[str, float], ...]  # monitors at or above min_score
+    hits: tuple[tuple[str, float], ...]  # the whole top k; those below min_score go no further
     top_k: int
     min_score: float
-    lowest_returned: float | None  # lowest score in the top k, before min_score
 
 
 class SearchRun(Base):
@@ -90,7 +89,7 @@ class SearchRun(Base):
     k: int
     new_hits: tuple[tuple[str, float], ...]  # in rank order, without pages already seen
     already_seen: int
-    over_cap: tuple[str, ...]  # new hits past max_judged_per_run, left for a later run
+    below_min_score: tuple[str, ...] = ()  # pull_gated only: new hits cut before the gate
 
 
 class CandidateScored(Base):
@@ -103,7 +102,7 @@ class CandidateScored(Base):
 
 class JudgeSkipped(Base):
     type: Literal["judge_skipped"] = "judge_skipped"
-    reason: Literal["near_copy"] = "near_copy"
+    reason: Literal["near_copy", "over_cap"]  # over the per-run cap: left for a later run
     copy_group: str
 
 
@@ -153,8 +152,14 @@ def dump(records: Iterable[Record], path: Path) -> None:
     path.write_text("".join(record.model_dump_json() + "\n" for record in records))
 
 
+def read_lines(path: Path) -> list[str]:
+    """The lines of a JSONL file. `str.splitlines` would also split inside a string that
+    contains U+2028 or U+0085, which web pages do."""
+    return [line for line in path.read_text().split("\n") if line]
+
+
 def load(path: Path) -> list[LedgerRecord]:
-    return [_ADAPTER.validate_json(line) for line in path.read_text().splitlines()]
+    return [_ADAPTER.validate_json(line) for line in read_lines(path)]
 
 
 def count_ops(records: Iterable[LedgerRecord], *, charged: bool | None = None) -> dict[str, int]:

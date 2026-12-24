@@ -33,8 +33,7 @@ def load(path: Path) -> Run:
     return Run(
         name=path.name,
         alerts=[
-            Alert.model_validate_json(line)
-            for line in (path / "alerts.jsonl").read_text().splitlines()
+            Alert.model_validate_json(line) for line in ledger.read_lines(path / "alerts.jsonl")
         ],
         records=ledger.load(path / "ledger.jsonl"),
         summary=json.loads((path / "summary.json").read_text()),

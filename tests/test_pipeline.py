@@ -1,5 +1,8 @@
 """Behaviour of the full replay on fakes, on every path."""
 
+from collections import Counter
+from datetime import timedelta
+
 import pytest
 from worlds import ACME, END, FILLER, FUNDING, QUAKE, T0, UPDATE, at, fixed_config, monitor, page
 
@@ -137,7 +140,61 @@ def test_pull_run_shape_follows_the_config():
     assert (first.at - first.since).total_seconds() == 48 * 3600
     judged_per_run = [r for r in records(result, "judged", "pull") if r.at == second.at]
     assert len(judged_per_run) <= 10
-    assert len(second.over_cap) == len(second.new_hits) - 10
+    left = [r for r in records(result, "judge_skipped", "pull") if r.at == second.at]
+    assert {r.reason for r in left} == {"over_cap"}
+    assert len(left) == len(second.new_hits) - 10
+
+
+def test_gated_pull_applies_the_cap_after_the_gate_and_scores_each_pair_once():
+    news = [
+        page(f"n.example/{i}", 1 + i, f"Acme AI raises {word} funding", f"A {word} note.")
+        for i, word in enumerate(["seed", "bridge", "growth", "debt"])
+    ]
+    result = replay(*news, monitors=[ACME], paths=["pull_gated"], pull={"max_judged_per_run": 1})
+    scored = [r.event_id for r in records(result, "candidate_scored", "pull_gated")]
+    assert len(scored) == len(set(scored))
+    settled = records(result, "judged", "pull_gated")
+    per_run = Counter(r.at for r in settled)
+    assert max(per_run.values()) == 1
+    # Three runs fit in the window, plus one after it: every page is judged in the end.
+    assert len(settled) == 4
+
+
+def test_gated_pull_makes_the_same_cuts_as_push():
+    result = replay(ACME_PAGE)
+    pairs = {
+        path: {(r.event_id, r.monitor_id) for r in records(result, "candidate_scored", path)}
+        for path in ("push", "pull_gated")
+    }
+    assert pairs["pull_gated"] == pairs["push"]
+
+
+def test_pull_searches_with_the_example_headlines_too():
+    # Only the example mentions these words, so the query alone would rank the page last.
+    quake = monitor("quakes", "Seismic events", "Tremor shakes Gansu villages")
+    pages = [page(f"n.example/{i}", 1, f"Item {i}", f"Report {i}") for i in range(3)]
+    target = page("n.example/quake", 1, "Tremor shakes Gansu villages", "Houses fell.")
+    config = {"pull": {"first_run_candidates": 1, "later_run_candidates": 1}}
+    result = replay(*pages, target, monitors=[quake], paths=["pull"], **config)
+    first = records(result, "search_run", "pull")[0]
+    url = next(
+        r.url
+        for r in records(result, "event_ingested", "pull")
+        if r.event_id == first.new_hits[0][0]
+    )
+    assert url == "https://n.example/quake"
+
+
+def test_a_new_edit_of_an_old_page_is_not_stale():
+    old = {"published": at(-60 * 24 * 90)}
+    before = page("acme.example/news", 5, "Acme AI news", "Nothing to report yet.", **old)
+    after = page(
+        "acme.example/news", 30, "Acme AI news", f"Nothing to report yet.\n{FUNDING}", **old
+    )
+    result = replay(before, after, monitors=[ACME])
+    for path in runner.ALL_PATHS:
+        [alert] = alerts(result, path)
+        assert alert.event_time == at(30)
 
 
 def test_gated_pull_judges_fewer_pairs_and_keeps_the_alert():
@@ -167,6 +224,10 @@ def test_bad_input_is_rejected():
     late = ACME.model_copy(update={"created_at": at(5)})
     with pytest.raises(ValueError, match="acme-funding"):
         replay(monitors=[late])
+    with pytest.raises(ValueError, match="more than once: acme-funding"):
+        replay(monitors=[ACME, ACME])
+    with pytest.raises(ValueError, match="positive: acme-funding"):
+        replay(monitors=[ACME.model_copy(update={"schedule": timedelta(0)})])
     with pytest.raises(NotImplementedError, match="judge"):
         replay(components={"judge": "real"})
 

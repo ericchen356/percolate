@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from percolate import ids, ledger
 from percolate.config import Config
-from percolate.gate import RelevanceGate
+from percolate.gate import RelevanceGate, Scored
 from percolate.stream.ingest import IngestedEvent
 from percolate.types import (
     Candidate,
@@ -53,6 +53,9 @@ class CronScheduler:
 
 
 class PullSearcher:
+    """Pull gets what push has, except the trigger: the example headlines in its query and, in
+    `pull_gated`, the same similarity cut and cross-encoder gate (D-013, D-018)."""
+
     def __init__(
         self,
         path: PathName,
@@ -66,6 +69,7 @@ class PullSearcher:
     ) -> None:
         self._path: PathName = path
         self._config = config.pull
+        self._min_score = config.match.min_score
         self._monitors = monitors
         self._events = events
         self._index = index
@@ -73,20 +77,26 @@ class PullSearcher:
         self._stopwatch = stopwatch
         self._log = log
         self._seen: dict[str, set[str]] = defaultdict(set)
+        # Pairs that passed the gate but not the cap. They are not scored, or charged, again.
+        self._waiting: dict[tuple[str, str], Scored] = {}
 
     def search(self, run: ScheduledRun, *, charged: bool) -> tuple[list[Candidate], float]:
         """Candidates for one scheduled run, and the time the run took to find them."""
         cfg = self._config
-        monitor, vector = self._monitors[run.monitor_id]
+        monitor, vectors = self._monitors[run.monitor_id]
         lookback = max(cfg.lookback_periods * run.interval, timedelta(hours=cfg.min_lookback_hours))
         since = run.at - lookback
         k = cfg.first_run_candidates if run.is_first else cfg.later_run_candidates
         with self._stopwatch.measure() as lap:
-            returned = self._index.search(monitor.query, vector, since, run.at, k)
+            returned = self._index.search(monitor.query, vectors, since, run.at, k)
         seen = self._seen[run.monitor_id]
         new = [hit for hit in returned if hit.event_id not in seen]
-        chosen, over_cap = new[: cfg.max_judged_per_run], new[cfg.max_judged_per_run :]
-        seen.update(hit.event_id for hit in chosen)
+        similar = {
+            hit.event_id: float((self._events[hit.event_id].vectors @ vectors.T).max())
+            for hit in new
+            if self._gate is not None
+        }
+        below = [event_id for event_id, score in similar.items() if score < self._min_score]
         self._log.write(
             ledger.SearchRun(
                 path=self._path,
@@ -96,24 +106,63 @@ class PullSearcher:
                 k=k,
                 new_hits=tuple((hit.event_id, hit.score) for hit in new),
                 already_seen=len(returned) - len(new),
-                over_cap=tuple(hit.event_id for hit in over_cap),
+                below_min_score=tuple(below),
                 ops={ledger.SEARCH: 1},
                 charged=charged,
                 duration_s=lap.seconds,
                 duration_source=lap.source,
             )
         )
-        candidates = [
-            Candidate(event_id=hit.event_id, monitor_id=run.monitor_id, path=self._path, rank=rank)
-            for rank, hit in enumerate(chosen, start=1)
+        found = [
+            Candidate(
+                event_id=hit.event_id,
+                monitor_id=run.monitor_id,
+                path=self._path,
+                rank=rank,
+                ann_score=similar.get(hit.event_id),
+            )
+            for rank, hit in enumerate(new, start=1)
+            if hit.event_id not in below
         ]
-        if self._gate is None:
-            return candidates, lap.seconds
-        pairs = [(self._events[c.event_id].event, monitor) for c in candidates]
-        scores, gate_s = self._gate.score(pairs, at=run.at, charged=charged)
+        gate_s = 0.0
+        if self._gate is not None:
+            found, gate_s = self._apply_gate(self._gate, monitor, found, run.at, charged)
+        chosen, over_cap = found[: cfg.max_judged_per_run], found[cfg.max_judged_per_run :]
+        for candidate in over_cap:
+            self._log.write(
+                ledger.JudgeSkipped(
+                    path=self._path,
+                    at=run.at,
+                    event_id=candidate.event_id,
+                    monitor_id=run.monitor_id,
+                    reason="over_cap",
+                    copy_group=self._events[candidate.event_id].story.copy_group,
+                    charged=charged,
+                )
+            )
+        # Whatever was cut or judged is settled. Only the pages over the cap come back.
+        seen.update({hit.event_id for hit in new} - {c.event_id for c in over_cap})
+        return chosen, lap.seconds + gate_s
+
+    def _apply_gate(
+        self,
+        gate: RelevanceGate,
+        monitor: Monitor,
+        found: list[Candidate],
+        at: datetime,
+        charged: bool,
+    ) -> tuple[list[Candidate], float]:
+        keys = [(monitor.monitor_id, c.event_id) for c in found]
+        fresh = [key for key in keys if key not in self._waiting]
+        pairs = [(self._events[event_id].event, monitor) for _, event_id in fresh]
+        scores, seconds = gate.score(pairs, at=at, charged=charged)
+        known = {**self._waiting, **dict(zip(fresh, scores, strict=True))}
+        self._waiting.update({key: known[key] for key in fresh if known[key].passed})
         kept = [
-            c.model_copy(update={"ce_score": s.ce_score, "p_relevant": s.p_relevant})
-            for c, s in zip(candidates, scores, strict=True)
-            if s.passed
+            c.model_copy(
+                update={"ce_score": known[key].ce_score, "p_relevant": known[key].p_relevant}
+            )
+            for key, c in zip(keys, found, strict=True)
+            if known[key].passed
         ]
-        return kept, lap.seconds + gate_s
+        return kept, seconds

@@ -92,7 +92,9 @@ class JudgeRequest(Record):
     def payload(self) -> dict[str, Any]:
         """Everything the judge may look at. It is also the cache input (D-010).
 
-        `time_seen` stands in for "now" on both paths, so they send the same input (D-016).
+        `time_seen` stands in for "now" on both paths, so they send the same input (D-016). For
+        an edit, `published` is the date of the original page and says nothing about the edit's
+        age, so `is_update` tells the judge to go by `time_seen`.
         """
         return {
             "query": self.monitor.query,
@@ -101,6 +103,7 @@ class JudgeRequest(Record):
             "text": self.event.new_text,
             "time_seen": self.event.time_seen.isoformat(),
             "published": self.event.published.isoformat() if self.event.published else None,
+            "is_update": self.event.is_update,
             "sent_facts": sorted(self.sent_facts),
         }
 
@@ -254,8 +257,10 @@ class Judge(Protocol):
 class DocIndex(Protocol):
     def add(self, event: ChangeEvent, vectors: Vectors) -> None: ...
     def search(
-        self, query: str, vector: Vectors, since: datetime, until: datetime, k: int
-    ) -> list[DocHit]: ...
+        self, query: str, vectors: Vectors, since: datetime, until: datetime, k: int
+    ) -> list[DocHit]:
+        """Hybrid search. `vectors` holds one row for the query and one per example headline."""
+        ...
 
 
 class Scheduler(Protocol):

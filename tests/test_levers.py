@@ -8,6 +8,7 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, at, fixed_config, monitor,
 
 from percolate import doctor, explain, invariants, rundir, runner
 from percolate.cli import app
+from percolate.stream.replay import load_pages
 
 BROAD = monitor("any-acme", "Acme AI news", mtype="broad")
 NEWS = page("acme.example/news", 10, "Acme AI closes round", FUNDING)
@@ -82,13 +83,47 @@ def test_explain_names_the_stage_that_decided(run):
     news = event(run, "Acme AI closes round")
     assert outcomes(run, news, "acme-funding") == ["=> ALERT SENT"] * 3
     push, pull, gated = outcomes(run, news, "quakes")
-    assert "did not return this monitor" in push
+    assert "below min_score 0.2" in push
     assert "relevant" in pull
-    assert "below tau" in gated
+    assert "below min_score" in gated
+    jobs = event(run, "Acme opens an office")
+    push, _, gated = outcomes(run, jobs, "acme-funding")
+    assert "below tau" in push and "below tau" in gated
     assert "routed to pull" in outcomes(run, news, "any-acme")[0]
     copies = [r.event_id for r in run.records if r.type == "judge_skipped" and r.path == "push"]
     assert "near-copy" in outcomes(run, copies[0], "acme-funding")[0]
     assert outcomes(run, news, "nobody") == ["=> no such monitor in this run"] * 3
+
+
+def test_explain_tells_a_full_top_k_from_a_low_score():
+    config = fixed_config(match={"top_k": 1})
+    result = runner.replay([FILLER, NEWS, END], [ACME, QUAKE], config)
+    run = rundir.Run("r", result.alerts, result.records, result.summary, config)
+    push, *_ = outcomes(run, event(run, "Acme AI closes round"), "quakes")
+    assert "not among the top 1 monitors" in push
+
+
+def test_explain_says_when_searches_ranked_a_change_too_low():
+    crowd = [page(f"n.example/{i}", 11, "Earthquake kills people in China", f"{i}") for i in "abc"]
+    config = fixed_config(pull={"first_run_candidates": 2, "later_run_candidates": 2})
+    result = runner.replay([FILLER, NEWS, *crowd, END], [QUAKE], config)
+    run = rundir.Run("r", result.alerts, result.records, result.summary, config)
+    _, pull, _ = outcomes(run, event(run, "Acme AI closes round"), "quakes")
+    assert "searches covered this change, and it never ranked in their top 2" in pull
+
+
+def test_odd_line_separators_survive_a_round_trip(tmp_path):
+    title = "Acme AI\u2028closes\u0085round"
+    result = runner.replay(
+        [FILLER, page("a.example/n", 10, title, FUNDING)], [ACME], fixed_config()
+    )
+    rundir.save(result, fixed_config(), "none", tmp_path / "run")
+    loaded = rundir.load(tmp_path / "run")
+    assert loaded.alerts == result.alerts and loaded.alerts
+    assert loaded.records == result.records
+    pages = tmp_path / "pages.jsonl"
+    pages.write_text(page("a.example/n", 10, title, FUNDING).model_dump_json() + "\n")
+    assert load_pages(pages)[0].title == title
 
 
 def test_explain_accepts_every_kind_of_id_and_prefixes(run):

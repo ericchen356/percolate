@@ -102,10 +102,10 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 ## src/percolate/pull/cron.py
 - Role: each monitor searches on a schedule
 - Run alone: `percolate replay --path pull` or `pull_gated`
-- Config keys: `pull`
-- Ledger events: `search_run`
+- Config keys: `pull`, `match.min_score`
+- Ledger events: `search_run`, `judge_skipped` (over the cap)
 - Tests: `test_pipeline.py`, `test_contracts.py`
-- Traps: Runs after the last page exist so that late news is found. Their operations are marked uncharged, or pull would pay for time that push does not cover.
+- Traps: Runs after the last page exist so that late news is found. Their operations are marked uncharged, or pull would pay for time that push does not cover. When push gains a filter or a richer query, pull needs it too (D-018).
 - Status: real, on fake stages
 
 ## src/percolate/runner.py
@@ -153,7 +153,7 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Config keys: `eval`, `prices`
 - Ledger events: none
 - Tests: `test_eval.py`
-- Traps: Prices are applied after the run, so a new price needs no replay. Only push-type monitors are compared, and recall uses held-out monitors only.
+- Traps: Prices are applied after the run, so a new price needs no replay. Only push-type monitors are compared, recall uses held-out monitors only, and `--misses` shows dev monitors only.
 - Status: real
 
 ## tests/fixtures/tiny/

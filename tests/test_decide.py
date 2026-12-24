@@ -130,6 +130,6 @@ def test_judge_input_does_not_depend_on_the_path_or_the_run_time():
     world.decide((0, ACME))
     [[request]] = world.judge.batches
     assert set(request.payload()) == {
-        *("query", "url", "title", "text", "time_seen", "published", "sent_facts")
+        *("query", "url", "title", "text", "time_seen", "published", "is_update", "sent_facts")
     }
     assert request.payload()["time_seen"] == at(10).isoformat()

@@ -11,8 +11,8 @@ RULES = [rules.wall_clock, rules.hashing, rules.path_isolation, rules.eval_leak,
 
 
 def module_name(path: Path) -> str:
-    parts = path.relative_to(SRC).with_suffix("").parts
-    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+    """`__init__` stays in the name, so that relative imports resolve from the right level."""
+    return ".".join(path.relative_to(SRC).with_suffix("").parts)
 
 
 @pytest.mark.parametrize("rule", RULES, ids=lambda r: r.__name__)
@@ -30,14 +30,24 @@ BROKEN = [
     (rules.wall_clock, "percolate.runner", "import datetime\ndatetime.datetime.utcnow()"),
     (rules.wall_clock, "percolate.runner", "import datetime as dt\nf = dt.datetime.now"),
     (rules.wall_clock, "percolate.runner", "from datetime import date\ndate.today()"),
+    (rules.wall_clock, "percolate.runner", "import time\ntime.thread_time()"),
+    (
+        rules.wall_clock,
+        "percolate.runner",
+        "import datetime\ndatetime.date.today()\ndef f():\n    from datetime import datetime",
+    ),
     (rules.hashing, "percolate.decide", "import hashlib"),
     (rules.hashing, "percolate.decide", "from hashlib import sha256"),
     (rules.path_isolation, "percolate.push.pipeline", "from percolate.pull import cron"),
     (rules.path_isolation, "percolate.push.pipeline", "from ..pull.cron import run"),
+    (rules.path_isolation, "percolate.push.__init__", "from ..pull import cron"),
+    (rules.path_isolation, "percolate.push.pipeline", "from percolate.fakes import FakeJudge"),
+    (rules.path_isolation, "percolate.pull.cron", "from percolate import types\ntypes.Judge"),
     (rules.path_isolation, "percolate.pull.cron", "import percolate.push.embed"),
     (rules.path_isolation, "percolate.pull.cron", "from percolate.types import Judge"),
     (rules.path_isolation, "percolate.push.pipeline", "from percolate.judge import judge"),
     (rules.eval_leak, "percolate.push.calibrate", "from percolate.eval import metrics"),
+    (rules.eval_leak, "percolate.monitors.__init__", "from ..eval.labels import load_labels"),
     (rules.eval_leak, "percolate.cli", "from percolate.eval.pool import load"),
     (rules.eval_leak, "percolate.runner", "open('labels.jsonl')"),
     (rules.banned_infra, "percolate.push.pipeline", "import redis"),
@@ -68,4 +78,5 @@ def test_rule_allows_the_legitimate_case(rule, module, source):
 def test_dependencies():
     assert rules.banned_dependencies((ROOT / "pyproject.toml").read_text()) == []
     bad = '[project]\ndependencies = ["qdrant-client>=1", "celery[redis]"]'
-    assert len(rules.banned_dependencies(bad)) == 2
+    bad += '\n[project.optional-dependencies]\nfast = ["redis"]'
+    assert len(rules.banned_dependencies(bad)) == 3

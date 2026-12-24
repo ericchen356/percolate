@@ -105,7 +105,9 @@ def compare(
     search_price: Annotated[
         float | None, typer.Option(help="Re-price the saved run with this search price.")
     ] = None,
-    misses: Annotated[bool, typer.Option(help="List labelled news without an alert.")] = False,
+    misses: Annotated[
+        bool, typer.Option(help="List labelled news without an alert, on dev monitors.")
+    ] = False,
 ) -> None:
     """Print the push-vs-pull table."""
     reports = [

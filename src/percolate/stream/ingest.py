@@ -1,6 +1,7 @@
 """The front half that both paths share: page version -> change event -> vectors -> story."""
 
 from dataclasses import dataclass
+from datetime import time
 
 from percolate import ids, ledger
 from percolate.config import Config
@@ -127,7 +128,12 @@ class Ingestor:
 
 
 def source_delay(event: ChangeEvent) -> float | None:
-    """Publication to first sight. None when unknown or impossible (published later)."""
+    """Publication to first sight. None when unknown or impossible (published later).
+
+    Midnight UTC means that the source gave a date without a time of day.
+    """
     if event.published is None or event.published > event.time_seen:
+        return None
+    if event.published.time() == time(0):
         return None
     return (event.time_seen - event.published).total_seconds()

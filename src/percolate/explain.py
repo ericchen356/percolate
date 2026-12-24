@@ -84,16 +84,33 @@ def _outcome(
         if record.type == "alert_suppressed":
             return "no alert: " + ", ".join(record.reasons)
         if record.type == "judge_skipped":
+            if record.reason == "over_cap":
+                return "no alert: over the judge cap in every run that returned it"
             return "no alert: near-copy of a change already judged for this monitor and story"
         if record.type == "candidate_scored" and not record.passed:
             return f"no alert: p={record.p_relevant:.2f} is below tau={record.tau}"
     if path == "push":
         if routed.route == "pull":
             return f"no alert: {routed.mtype} monitors are routed to pull"
-        return "no alert: the monitor index did not return this monitor"
+        matched = next(r for r in about_event if r.type == "monitors_matched")
+        score = dict(matched.hits).get(monitor_id)
+        if score is None:
+            return f"no alert: not among the top {matched.top_k} monitors for this change"
+        return f"no alert: similarity {score:.3f} is below min_score {matched.min_score}"
     if searches:
-        return "no alert: returned by the search, but over the per-run judge cap"
-    return "no alert: no scheduled search returned this change"
+        return "no alert: similarity is below min_score"
+    seen_at = about_event[0].at
+    covering = [
+        r
+        for r in records
+        if r.type == "search_run" and r.monitor_id == monitor_id and r.since <= seen_at <= r.at
+    ]
+    if not covering:
+        return "no alert: no scheduled search covered this change"
+    return (
+        f"no alert: {len(covering)} searches covered this change, and it never ranked in "
+        f"their top {max(r.k for r in covering)}"
+    )
 
 
 def _line(record: LedgerRecord, monitor_id: str | None = None, event_id: str | None = None) -> str:
@@ -116,23 +133,26 @@ def _detail(record: LedgerRecord, monitor_id: str | None, event_id: str | None) 
         case "monitors_matched":
             if monitor_id is not None:
                 score = dict(record.hits).get(monitor_id)
-                if score is not None:
-                    return f"matched with score {score:.3f}"
-                lowest = record.lowest_returned
-                cutoff = "none returned" if lowest is None else f"lowest returned {lowest:.3f}"
-                return f"not matched: min_score {record.min_score}, top {record.top_k}, {cutoff}"
-            return f"{len(record.hits)} monitors at or above {record.min_score}"
+                if score is None:
+                    lowest = f", lowest {record.hits[-1][1]:.3f}" if record.hits else ""
+                    return f"not in the top {record.top_k}{lowest}"
+                verdict = "matched" if score >= record.min_score else "cut"
+                return f"{verdict}: similarity {score:.3f}, min_score {record.min_score}"
+            matched = sum(score >= record.min_score for _, score in record.hits)
+            return f"{matched} of {len(record.hits)} monitors at or above {record.min_score}"
         case "search_run":
             hits = dict(record.new_hits)
             if event_id is not None:
                 rank = list(hits).index(event_id) + 1
-                capped = ", over the judge cap" if event_id in record.over_cap else ""
-                return f"new hit {rank} of {len(hits)}, score {hits[event_id]:.3f}{capped}"
+                cut = ", cut by min_score" if event_id in record.below_min_score else ""
+                return f"new hit {rank} of {len(hits)}, score {hits[event_id]:.3f}{cut}"
             return f"{len(hits)} new, {record.already_seen} seen before, k={record.k}"
         case "candidate_scored":
             verdict = "passed" if record.passed else "cut"
             return f"{verdict}: cross-encoder {record.ce_score:.2f}, p={record.p_relevant:.2f}"
         case "judge_skipped":
+            if record.reason == "over_cap":
+                return "over the per-run judge cap, left for the next run"
             return f"near-copy group {record.copy_group[:12]}"
         case "judged":
             verdict = record.verdict
