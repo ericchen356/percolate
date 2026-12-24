@@ -15,7 +15,7 @@ Format:
 - Status: stub | fake-backed | real
 ```
 
-M0 is built with a fake for every model, index and store. The fakes compare words, so no M0 number is a result.
+Only the story clusterer still has no real implementation: every path uses the word-overlap stand-in. The other fakes serve the tests.
 
 # Built
 
@@ -54,7 +54,7 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Config keys: `components`, thresholds of each stage
 - Ledger events: none
 - Tests: `test_contracts.py`, `test_pipeline.py`
-- Traps: Two gaps are strict expected failures: rewording (M3) and same words on another topic (M2). They fail the suite once fixed, so remove the marker then.
+- Traps: Rewording is a strict expected failure, because the clusterer compares words. It fails the suite once fixed, so remove the marker then. The clusterer is used in real runs too: keep it fast.
 - Status: real
 
 ## src/percolate/stream/replay.py
@@ -81,15 +81,15 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Ledger events: `event_ingested`, `event_dropped`, `story_assigned`
 - Tests: `test_pipeline.py`
 - Traps: An edit carries only its new paragraph. The clusterer has to compare it with its own page by containment, or the edit starts a new story and loses the facts already sent. M3's real clusterer needs the same rule. If only the headline changed, the headline becomes the new text (D-021).
-- Status: real, on fake stages
+- Status: real
 
 ## src/percolate/gate.py
-- Role: cross-encoder, calibration and tau, for push and gated pull (D-013)
-- Config keys: `rerank`
+- Role: the cut before the judge, for push and gated pull (D-013): better score of the query and the nearest example, calibrated, against tau (D-027)
+- Config keys: `rerank`. `configs/gate_similarity.yaml` is the overlay without the cross-encoder.
 - Ledger events: `candidate_scored`
-- Tests: `test_pipeline.py`
-- Traps: tau is a placeholder until M2 chooses it on dev monitors.
-- Status: real, on fake stages
+- Tests: `test_pipeline.py`, `test_rerank.py`
+- Traps: tau belongs to one fit and one scorer. Change them together with `percolate calibrate --write`; a test compares them.
+- Status: real
 
 ## src/percolate/decide.py
 - Role: shared back half: near-copy skip -> sent facts -> judge -> alert (D-012)
@@ -97,7 +97,7 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Ledger events: `judge_skipped`, `judged`, `alert_sent`, `alert_suppressed`
 - Tests: `test_decide.py`
 - Traps: Changes of one story are judged one after another, because each needs the facts the previous one sent. A failed or refused verdict does not mark the copy group as judged.
-- Status: real, on fake stages
+- Status: real
 
 ## src/percolate/monitors/state.py
 - Role: events ingested, copy groups judged and facts sent, per path, in SQLite
@@ -144,14 +144,31 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Traps: It refuses held-out monitors (D-009). A later article counts as wanted only if the judge missed the news in the earlier ones.
 - Status: real
 
-## src/percolate/push/pipeline.py
-- Role: each change looks up monitors
+## src/percolate/push/pipeline.py, monitor_index.py
+- Role: each change looks up monitors in an exact index over query and example vectors
 - Run alone: `percolate replay --path push`
 - Config keys: `match`
 - Ledger events: `monitors_matched`
-- Tests: `test_pipeline.py`
-- Traps: Only push-type monitors are indexed. The others are logged as routed to pull and do not run on the push path until the M3 router.
-- Status: real, on fake stages
+- Tests: `test_pipeline.py`, `test_monitor_index.py`
+- Traps: Only push-type monitors are indexed. The others are logged as routed to pull and do not run on the push path until there is a router. `top_k` can cut off monitors of a hot story: `monitors_matched` holds the hits, so check how often the limit is reached.
+- Status: real
+
+## src/percolate/push/rerank.py, calibrate.py
+- Role: cross-encoder scores, and the fitted curve that turns a score into a probability
+- Run alone: `percolate calibrate <run> [--scorer similarity] [--write]` fits it (`eval/fit.py`)
+- Config keys: `rerank`
+- Ledger events: none (the gate logs)
+- Tests: `test_rerank.py`, `test_fit.py`; `uv run pytest -m live tests/test_rerank.py` loads the real model
+- Traps: The model returns raw logits. An artifact in `configs/calibration/` is refused if model, revision, scorer or `min_score` differ from the config. Fit only on a run made with `--overlay configs/fit.yaml` (tau 0), and never on held-out monitors.
+- Status: real
+
+## src/percolate/push/store.py
+- Role: keeps embeddings and cross-encoder scores on disk with their duration (D-028)
+- Config keys: `paths.cache`
+- Ledger events: none
+- Tests: `test_rerank.py`, `test_embed.py`
+- Traps: A stored result replays its first duration. A duration measured on a busy machine stays until `.cache/percolate/models.sqlite` is deleted.
+- Status: real
 
 ## src/percolate/pull/cron.py
 - Role: each monitor searches on a schedule
@@ -159,22 +176,22 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Config keys: `pull`, `match.min_score`
 - Ledger events: `search_run`, `judge_skipped` (over the cap)
 - Tests: `test_pipeline.py`, `test_contracts.py`
-- Traps: Runs after the last page exist so that late news is found. Their operations are marked uncharged, or pull would pay for time that push does not cover. When push gains a filter or a richer query, pull needs it too (D-018).
-- Status: real, on fake stages
+- Traps: Runs after the last page exist so that late news is found. Only their searches are uncharged (D-025), and the last run has no cap. A search skips settled pages. The searcher tracks near-copies itself and never asks the sent-state, so candidates do not depend on verdicts (D-024). When push gains a filter or a richer query, pull needs it too (D-018).
+- Status: real
 
-## src/percolate/pull/doc_index.py
+## src/percolate/pull/doc_index.py, bm25.py, arrays.py
 - Role: hybrid search over the changes seen so far: BM25 and dense, fused by rank
 - Run alone: `percolate search "<query>" [--example "..."] [--at <time>] [-k N]`
 - Config keys: `pull.rrf_k`, `pull.fusion_depth`
 - Ledger events: none (cron logs `search_run`)
-- Tests: `test_doc_index.py`
-- Traps: `add` rebuilds the BM25 index and copies the vectors. That is fine for the fixture and too slow for the M2 slice. Dense search always returns something, so a hit does not mean the page is relevant.
+- Tests: `test_doc_index.py`, `test_bm25.py`
+- Traps: `bm25s` cannot add documents, so `bm25.py` is a growing index with the same scores; a test compares the two. Dense search always returns something, so a hit does not mean the page is relevant.
 - Status: real
 
 ## src/percolate/runner.py
 - Role: builds the stages, replays each path separately
-- Run alone: `percolate replay --path both [--warm-up]`
-- Config keys: `components`
+- Run alone: `percolate replay --path both [--warm-up] [--overlay <file>]`
+- Config keys: `components`, `pull.ungated_sample`
 - Ledger events: `run_started`, `monitor_routed`
 - Tests: `test_pipeline.py`
 - Traps: Paths never share a component instance. `both` means push, pull and pull_gated. `replay --warm-up` first makes the judge calls in parallel and throws the decisions away; use it for a cold run, and leave it out when the cache is full. It works because candidates never depend on a verdict. Keep it that way.
@@ -211,13 +228,38 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Status: real
 
 ## src/percolate/eval/ (labels, split, metrics, cost_model, compare)
-- Role: held-out recall and precision, cost, the push-vs-pull table
-- Run alone: `percolate compare <run> [--search-price X] [--misses]`, `percolate freeze-split`
+- Role: recall and precision, cost, the push-vs-pull table
+- Run alone: `percolate compare <run> [--search-price X] [--misses] [--heldout]`, `percolate freeze-split`
 - Config keys: `eval`, `prices`
 - Ledger events: none
 - Tests: `test_eval.py`
-- Traps: Prices are applied after the run, so a new price needs no replay. Only push-type monitors are compared, recall uses held-out monitors only, and `--misses` shows dev monitors only. The split of a fixture is frozen in its `split.json`: run `freeze-split` after adding a monitor, and never delete the file.
+- Traps: Prices are applied after the run, so a new price needs no replay. Only push-type monitors are compared. Recall is that of the dev monitors unless `--heldout` is given; do not use it while tuning. The split of a fixture is frozen in its `split.json`: run `freeze-split` after adding a monitor, and never delete the file. A path that ran a sample of the monitors gets no cost.
 - Status: real
+
+## src/percolate/eval/fit.py, label_sheet.py
+- Role: fits the calibrator and chooses tau on dev monitors (D-027); writes the labels as text for a person to check
+- Run alone: `percolate calibrate <run>`, `percolate label-sheet <run>`
+- Config keys: `rerank.recall_target`
+- Ledger events: none
+- Tests: `test_fit.py`
+- Traps: The run needs tau 0, or pairs below it have no verdict. The leave-one-out line shows how far the choice depends on one monitor.
+- Status: real
+
+## src/percolate/eval/blind.py, report.py
+- Role: labels alerts with a stronger model that does not see the path; writes the E1 table and chart
+- Run alone: `percolate blind-label <run>...`, `percolate report <run> [--ablation <run>] [--out <folder>]`
+- Config keys: `eval.blind`, `prices.search_sweep`
+- Ledger events: none
+- Tests: `test_report.py`
+- Traps: Recall is pooled over the alerts of all paths, so it is an upper bound. Label all runs of one comparison in one call, or their pools differ. The limits in `report.LIMITS` are part of the result: update them with the pipeline.
+- Status: real
+
+## configs/slice.yaml, scripts/make_news_slice.py
+- Role: the large run: 48 hours of CC-NEWS, thinned evenly, and 2,000 generated monitors in `data/raw/news48/` (not in git)
+- Run alone: `percolate replay --fixture news48 --overlay configs/slice.yaml --warm-up --out runs/<name>`
+- Tests: none; `sampling.json` beside the pages holds the share of the news that was fetched
+- Traps: push's cost follows the change rate and a scheduled search does not, so always read the cost at the full rate too (D-030).
+- Status: data
 
 ## tests/fixtures/tiny/
 - Role: 244 CC-NEWS leads, 49 invented page versions, 60 monitors, labels
@@ -231,12 +273,8 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 
 | Module | Milestone |
 |---|---|
-| push/monitor_index.py | M2 |
-| push/rerank.py | M2 |
-| push/calibrate.py | M2 |
 | push/stories.py | M3 |
 | push/router.py | M3 |
-| eval/report.py | M2 |
 | eval/pool.py, eval/sweep.py | M3 |
 | stream/adapters/ | M3 |
 | dashboard/ | M4 |

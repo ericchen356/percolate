@@ -294,7 +294,7 @@ ingest → diff/filter → embed → monitor index → cascade → router → st
 ### 11.5 The cascade and thresholds
 ```
 stage 1: ANN top-50 with a loose cosine threshold   (cheap, high recall)
-stage 2: cross-encoder on (page text, monitor query)   (medium, sharper)
+stage 2: cross-encoder on (page, query) and (page, nearest example), higher score counts (D-027)
 stage 3: LLM judge                                      (expensive, final)
 ```
 - **Decision: calibrate scores into probabilities.** Fit isotonic regression on pooled labels (§16), so the cross-encoder score becomes $\hat{p}(\text{relevant})$. One rule everywhere: judge if $\hat{p} > \tau$.
@@ -542,11 +542,12 @@ Each adapter is ~100 lines. The pipeline does not care which source an event cam
 
 Pull must get every advantage, or the results are not credible:
 - The same event corpus, indexed as it arrives (a document is searchable from its `time_seen`).
-- Hybrid search: BM25 (`bm25s`) + dense (same embedder, exact search in numpy, D-022) + RRF fusion.
+- Hybrid search: BM25 (`bm25s`) + dense (same embedder, exact search in numpy, D-022) + RRF fusion. BM25 also searches the example headlines. A search skips pages that the monitor has already settled, and near-copies do not use the cap (D-024).
 - Exa-like run logic: look back **max(2 schedule periods, 2 days)**, take **10 candidates on the first run and 40 later**, drop already-seen pages, at most 10 to the judge.
 - The **same judge**, the same story dedup and the same sent-state.
 - **The only differences between the paths:** the trigger (timer or change) and the candidate step (search or reversed index).
-- **Two variants (D-013):** `pull` as described above, and `pull_gated`, which adds push's similarity cut, cross-encoder and tau before the judge. The headline cost and crossover use `pull_gated`. Both search with the monitor's example headlines, and the cap of 10 applies after the gate (D-018).
+- **Two variants (D-013):** `pull` as described above, and `pull_gated`, which adds push's similarity cut, cross-encoder and tau before the judge. The headline cost and crossover use `pull_gated`. Both search with the monitor's example headlines, and the cap of 10 applies after the gate (D-018). On large slices ungated `pull` runs for a sample of monitors, as a recall reference only (D-029).
+- **What is charged (D-025):** all work on a change inside the window, also when it happens in a later run. Only searches after the window are free.
 
 ---
 
@@ -557,12 +558,12 @@ Pull must get every advantage, or the results are not credible:
 2. Pool candidates from: push (all stages, loose), pull (all runs), and a wide BM25 + dense search (top 500 per monitor over the window).
 3. Label every pooled (story/page, monitor) pair with a **strong** LLM judge (and spot-check ~200 by hand).
 4. Treat the labeled pool as approximate ground truth. State this limit in the write-up.
-5. Split the labels by monitor. Tune calibration and $\tau$ on the dev monitors, and report recall and precision on the held-out monitors only (D-009).
+5. Split the labels by monitor. Tune calibration and $\tau$ on the dev monitors, and report recall and precision on the held-out monitors only (D-009). $\tau$ keeps 95% of ungated pull's dev recall, counted after the judge (D-027).
 
 Cost estimate: ~100k pair labels with a cheap strong model, well under $100.
 
 ### 16.2 Metrics
-- **Cost:** count operations (searches, lookups, embeddings, cross-encoder calls, judge calls) and price them with `cost_model.py`, using the unit prices in `configs/default.yaml` (D-007). Do not pay real Exa prices.
+- **Cost:** count operations (searches, lookups, embeddings, cross-encoder calls, judge calls) and price them with `cost_model.py`, using the unit prices in `configs/default.yaml` (D-007). Do not pay real Exa prices. A monitor lookup is priced per vector compared, and pull's index upkeep is shown as a second line (D-026). On a thinned slice, show the cost at the full change rate too (D-030).
 - **Latency:** report two numbers separately:
   - **source delay:** publication → event enters the pipeline (not our system; GDELT alone is 15–30 min);
   - **pipeline latency:** event enters → alert (our system; push ≈ seconds, pull ≈ up to one interval). It is simulated event time plus measured stage durations, without queueing (D-008) or rate-limit waits (D-023).

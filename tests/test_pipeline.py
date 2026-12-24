@@ -20,6 +20,7 @@ from worlds import (
 )
 
 from percolate import fakes, ledger, runner
+from percolate.config import load_config
 
 ACME_PAGE = page("acme.example/news", 10, "Acme AI closes round", FUNDING)
 
@@ -93,10 +94,13 @@ def test_same_story_in_other_words_alerts_once():
     assert len(alerts(replay(ACME_PAGE, reworded), "push")) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="needs a real cross-encoder and judge (M2)")
-def test_same_words_on_another_topic_sends_nothing():
-    other = page("acme.example/jobs", 10, "Acme AI hires a new head of design", "She starts soon.")
-    assert alerts(replay(other), "push") == []
+@pytest.mark.live
+def test_same_words_on_another_topic_sends_nothing(socket_enabled):
+    """The word-comparing fakes get this wrong. The gate lets the page through as well (0.47
+    against tau 0.36), so it is the judge that stops it."""
+    hire = page("acme.example/jobs", 10, "Acme AI hires a new head of design", "She starts soon.")
+    result = runner.replay([FILLER, hire, ACME_PAGE, END], [ACME], load_config(), ["push"])
+    assert [a.sources for a in result.alerts] == [(ACME_PAGE.url,)]
 
 
 def test_warm_up_makes_the_same_judge_requests_as_the_replay(monkeypatch):
