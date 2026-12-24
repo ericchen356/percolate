@@ -29,7 +29,7 @@ A hook or test fails when one of these breaks. If one blocks you, fix the code, 
 - `push/` and `pull/` do not import each other. Both use the same `Judge`, story dedup and `SentState`.
 - Only `eval/` and `tests/` read `labels.jsonl` or `eval.pool`.
 - No network in unit tests (`pytest-socket`). Use fakes from `src/percolate/fakes.py` or recorded fixtures.
-- No Kafka, Redis, Kubernetes, Celery, or vector-DB servers. FAISS + SQLite + asyncio.
+- No Kafka, Redis, Kubernetes, Celery, or vector-DB servers. numpy or FAISS (D-022) + SQLite + asyncio.
 - On a `track/*` branch, `src/percolate/types.py` and `src/percolate/config.py` must match `main`.
 
 ## Conventions not visible in the code
@@ -38,7 +38,7 @@ A hook or test fails when one of these breaks. If one blocks you, fix the code, 
 - Log every pipeline decision to the JSONL ledger with `event_id` / `story_id` / `monitor_id` keys. If `explain` cannot answer "why", a ledger event is missing.
 - Report **source delay** and **pipeline latency** separately. Never sum them in a chart.
 - Each stage runs alone (CLI entry point) and inside the async pipeline.
-- Open design choice: pick one, log it with `/decision`, stay consistent. Do not stall.
+- Open design choice: pick one, stay consistent, do not stall. Log it with `/decision` only if a later session might undo it by mistake, or if it affects the fairness of the results.
 - Repo docs use plain project voice, with no assistant narration. Credit accurately what Eric directed and what he approved.
 
 ## Gotchas

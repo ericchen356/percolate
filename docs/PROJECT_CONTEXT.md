@@ -274,7 +274,7 @@ ingest → diff/filter → embed → monitor index → cascade → router → st
 ### 11.2 Diff and change filtering
 - Remove boilerplate (nav, ads, footer) with `trafilatura`. Split into paragraph blocks and hash each block. New text = blocks with new hashes. If nothing meaningful is new, stop.
 - **Trade-off: sensitivity against noise.** Too sensitive means timestamps and ads become events (judge cost). Too coarse means a one-sentence real update is missed.
-- **Decision:** paragraph-level hashing. Ignore blocks under ~20 words that look like dates, counters or bylines.
+- **Decision:** paragraph-level hashing. The page hash covers the title and the text, so a headline-only change counts (D-021). Ignore blocks under ~20 words that look like dates, counters or bylines.
 
 ### 11.3 What to embed
 | Option | Recall | Cost |
@@ -288,7 +288,7 @@ ingest → diff/filter → embed → monitor index → cascade → router → st
 - **The asymmetry problem:** monitors are short, pages are long.
 - **Decision 1:** an asymmetric embedding model with "query:" / "passage:" prefixes (E5 or BGE style, small, 384-d). Example: `intfloat/e5-small-v2` or `BAAI/bge-small-en-v1.5`. Check the current best small model at build time.
 - **Decision 2: monitor expansion.** At creation, an LLM writes 3–5 example headlines the monitor should match (HyDE style). Index the query + the examples. A page needs to be near **any** of a monitor's vectors (max over vectors). This gives much better recall for a 5x index size, which is still small.
-- **Decision 3: exact first, approximate later.** Flat (exact, FAISS `IndexFlatIP` on normalized vectors) for the MVP, because correctness comes first and a few ms at 500k vectors is fine. Move to HNSW above ~1M vectors. (IVF + quantization is for billions, which is Exa's document index, not ours.)
+- **Decision 3: exact first, approximate later.** Flat (exact, numpy on normalized vectors, D-022) for the MVP, because correctness comes first and a few ms at 500k vectors is fine. Move to HNSW above ~1M vectors. (IVF + quantization is for billions, which is Exa's document index, not ours.)
 - **Updates:** adds are supported. Deletes use tombstones (skip in results) with a periodic rebuild.
 
 ### 11.5 The cascade and thresholds
@@ -329,7 +329,7 @@ stage 3: LLM judge                                      (expensive, final)
 {"relevant": true, "legitimate": true, "new_info": true, "timely": true,
  "confidence": 0.86, "facts": ["Passage Research cut NVDA target to $200 from $244"], "reason": "..."}
 ```
-- **Cache** by (model, prompt version, full input). The input includes the article text and the facts already sent, so a new article in an old story is judged again (D-010).
+- **Cache** by the whole request: model, prompt, settings and full input (D-020). The input includes the article text and the facts already sent, so a new article in an old story is judged again (D-010).
 - **Skip near-copies:** if the article is a near-copy of one already judged for the same (story, monitor), do not call the judge (D-011).
 - **One monitor per call**, so a verdict never depends on which other monitors share the call (D-011).
 - **Escalate:** if `confidence` is between e.g. 0.4 and 0.7, re-judge with a larger model.
@@ -542,7 +542,7 @@ Each adapter is ~100 lines. The pipeline does not care which source an event cam
 
 Pull must get every advantage, or the results are not credible:
 - The same event corpus, indexed as it arrives (a document is searchable from its `time_seen`).
-- Hybrid search: BM25 (`bm25s`) + dense (same embedder) + RRF fusion.
+- Hybrid search: BM25 (`bm25s`) + dense (same embedder, exact search in numpy, D-022) + RRF fusion.
 - Exa-like run logic: look back **max(2 schedule periods, 2 days)**, take **10 candidates on the first run and 40 later**, drop already-seen pages, at most 10 to the judge.
 - The **same judge**, the same story dedup and the same sent-state.
 - **The only differences between the paths:** the trigger (timer or change) and the candidate step (search or reversed index).
@@ -565,7 +565,7 @@ Cost estimate: ~100k pair labels with a cheap strong model, well under $100.
 - **Cost:** count operations (searches, lookups, embeddings, cross-encoder calls, judge calls) and price them with `cost_model.py`, using the unit prices in `configs/default.yaml` (D-007). Do not pay real Exa prices.
 - **Latency:** report two numbers separately:
   - **source delay:** publication → event enters the pipeline (not our system; GDELT alone is 15–30 min);
-  - **pipeline latency:** event enters → alert (our system; push ≈ seconds, pull ≈ up to one interval). It is simulated event time plus measured stage durations, without queueing (D-008).
+  - **pipeline latency:** event enters → alert (our system; push ≈ seconds, pull ≈ up to one interval). It is simulated event time plus measured stage durations, without queueing (D-008) or rate-limit waits (D-023).
 - **Recall and precision** against the pool, for push, pull and their union.
 - **Duplicate alerts** per story per monitor.
 - **Judge calls per change** (target 0.05–0.1).

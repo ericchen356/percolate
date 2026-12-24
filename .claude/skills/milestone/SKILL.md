@@ -11,7 +11,7 @@ Arguments: the milestone (M0–M4) and, for a track session, the track name. Sco
    - Read the sections of docs/PROJECT_CONTEXT.md that this milestone depends on (§11–§16 and §19 at least). In the first session of the project, read the whole file.
    - In a track session: run `git fetch && git rebase main` first. Stay inside the track's module set.
 2. Resolve open points
-   - If a requirement is unclear and a wrong guess is expensive, ask Eric multiple-choice questions. Otherwise pick the option most consistent with the context doc and log it with /decision.
+   - If a requirement is unclear and a wrong guess is expensive, ask Eric multiple-choice questions. Otherwise pick the option most consistent with the context doc and note it in the plan. Use /decision if it meets that skill's rule.
    - Use the source-checker subagent for any outside fact the plan depends on.
 3. Plan
    - Write docs/plans/M<n>[-<track>].md with: goal; context doc sections it depends on; files to create or change; slices in order (one module or one lever each); the check for each slice; risks; decisions made.
@@ -27,6 +27,6 @@ Arguments: the milestone (M0–M4) and, for a track session, the track name. Sco
    - Send the plan path and the changed files to the verifier subagent, then to the reviewer subagent. For eval/ work or any chart, also run the eval-auditor subagent.
    - Fix BLOCKING findings only. Re-run the subagent that failed.
 6. Record and hand off
-   - Log new decisions with /decision. Log repeated mistakes in docs/ANTIPATTERNS.md.
+   - Log decisions that meet the rule in /decision. Log repeated mistakes in docs/ANTIPATTERNS.md.
    - Run /handoff.
    - Tell Eric: what is done, the evidence (check.sh tail, invariants output, subagent verdicts), what is next, and any contract request for the main session.

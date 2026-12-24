@@ -134,7 +134,7 @@ M0 and M1 stay serial on purpose. Before them, there are no contracts and no che
 ## 6. How one milestone runs (the `/milestone` skill)
 
 1. **Orient.** Read `docs/STATUS.md`, `CLAUDE.md` and the context doc sections for this milestone.
-2. **Interview if unclear.** If a requirement is open, ask Eric multiple-choice questions until the plan is complete. Otherwise decide, and log it with `/decision`.
+2. **Interview if unclear.** If a requirement is open, ask Eric multiple-choice questions until the plan is complete. Otherwise decide, note it in the plan, and use `/decision` if it meets that skill's rule.
 3. **Plan.** Write `docs/plans/M<n>.md`: goal, the context doc sections it depends on, files to create, slices in order, the check for each slice, risks, decisions made. Stop and ask Eric to approve. (Eric can also start the session in Plan mode with Shift+Tab.)
 4. **Build in slices.** One slice = one module or one lever. For each slice: write a failing test first where it makes sense, implement, run the check, commit with a message that names the slice.
 5. **Prove.** Run `/prove`. Then send the diff to the `verifier` and the `reviewer` subagents, with the plan file path. Fix correctness gaps only. Ignore style findings.
