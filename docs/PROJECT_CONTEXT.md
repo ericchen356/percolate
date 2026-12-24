@@ -681,7 +681,7 @@ Mapping to Exa: the change feed would come from exa-d's "page changed → recomp
 - Deterministic: fixed seeds, cached judge calls (D-014), a **simulated clock** for all experiment time.
 - All thresholds, model names, windows and paths live in `configs/default.yaml`.
 - The ledger is JSONL, one line per decision, with `event_id` / `story_id` / `monitor_id` keys.
-- Cache every LLM call on disk, keyed by a hash of (model, prompt version, full input).
+- Cache every LLM call on disk, keyed by a hash of the whole request (D-020).
 - Keep the MVP on one machine. **Do not add Kafka, Kubernetes, Redis or a vector DB server** unless the user asks.
 - When a design choice is open, pick one, write it in `docs/DECISIONS.md` with a one-line reason, and keep it consistent.
 - Prefer small, testable modules matching §13. Each stage should run on its own (CLI entry points) and inside the async pipeline.

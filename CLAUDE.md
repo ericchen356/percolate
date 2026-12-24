@@ -34,7 +34,7 @@ A hook or test fails when one of these breaks. If one blocks you, fix the code, 
 
 ## Conventions not visible in the code
 - All thresholds, model names, windows and paths go in `configs/default.yaml` (schema in `src/percolate/config.py`). No magic numbers in modules.
-- Cache every LLM call on disk, keyed by (model, prompt version, input). No sampling parameters on the judge (D-014): the current models reject them, and the cache gives repeatability.
+- Cache every LLM call on disk, keyed by the whole request (D-020). No sampling parameters on the judge (D-014): the current models reject them, and the cache gives repeatability.
 - Log every pipeline decision to the JSONL ledger with `event_id` / `story_id` / `monitor_id` keys. If `explain` cannot answer "why", a ledger event is missing.
 - Report **source delay** and **pipeline latency** separately. Never sum them in a chart.
 - Each stage runs alone (CLI entry point) and inside the async pipeline.

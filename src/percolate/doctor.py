@@ -5,6 +5,7 @@ import sys
 from typing import NamedTuple
 
 from percolate.config import ROOT, load_config
+from percolate.judge.cache import api_key
 from percolate.push import embed
 from percolate.stream.replay import load_monitors, load_pages
 
@@ -12,17 +13,6 @@ from percolate.stream.replay import load_monitors, load_pages
 class Finding(NamedTuple):
     status: str  # "ok" | "warn" | "fail"
     text: str
-
-
-def api_key_is_set() -> bool:
-    name = "ANTHROPIC_API_KEY"
-    if os.environ.get(name):
-        return True
-    env = ROOT / ".env"
-    if not env.exists():
-        return False
-    values = (line.partition("=") for line in env.read_text().splitlines())
-    return any(key.strip() == name and value.strip(" '\"") for key, _, value in values)
 
 
 def diagnose() -> list[Finding]:
@@ -42,7 +32,7 @@ def diagnose() -> list[Finding]:
     findings.append(Finding("ok", f"config valid; {len(fake)} of {len(kinds)} stages are fakes"))
     real_judge = kinds["judge"] == "real"
     add(
-        api_key_is_set(),
+        api_key() is not None,
         "ANTHROPIC_API_KEY is set",
         "ANTHROPIC_API_KEY is not set (needed once the judge is real)",
         needed=real_judge,

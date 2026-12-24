@@ -8,9 +8,11 @@ from typing import Any
 
 from percolate import fakes, ids, ledger
 from percolate.clock import FixedStopwatch, LiveStopwatch, SimClock
-from percolate.config import Config
+from percolate.config import ROOT, Config
 from percolate.decide import DecisionStage
 from percolate.gate import RelevanceGate
+from percolate.judge.cache import ModelCalls
+from percolate.judge.judge import LlmJudge
 from percolate.monitors.state import SqliteSentState
 from percolate.pull.cron import CronScheduler, PullSearcher
 from percolate.pull.doc_index import HybridDocIndex
@@ -27,6 +29,7 @@ from percolate.types import (
     DocIndex,
     Embedder,
     Judge,
+    JudgeRequest,
     Monitor,
     MonitorIndex,
     PageVersion,
@@ -37,10 +40,17 @@ from percolate.types import (
     Stopwatch,
     StoryClusterer,
     Vectors,
+    Verdict,
 )
 
 ALL_PATHS: tuple[PathName, ...] = ("push", "pull", "pull_gated")
-BUILT = {"differ", "embedder", "sent_state", "doc_index"}  # stages that have a real implementation
+BUILT = {
+    "differ",
+    "embedder",
+    "sent_state",
+    "doc_index",
+    "judge",
+}  # stages that have a real implementation
 
 
 @dataclass(frozen=True)
@@ -64,7 +74,21 @@ def build_stopwatch(config: Config) -> Stopwatch:
     return LiveStopwatch()
 
 
-def build_components(config: Config, stopwatch: Stopwatch) -> Components:
+def build_model_calls(config: Config, stopwatch: Stopwatch, purpose: str = "judge") -> ModelCalls:
+    """The cached API client of one run. All paths share it, so the spending limit holds for
+    the whole run. Its cache cannot make paths differ: it only repeats answers."""
+    return ModelCalls(
+        ROOT / config.paths.cache / purpose,
+        config.prices.judge_per_mtok,
+        max_spend_usd=config.judge.max_spend_usd,
+        max_retries=config.judge.max_retries,
+        stopwatch=stopwatch,
+    )
+
+
+def build_components(
+    config: Config, stopwatch: Stopwatch, calls: ModelCalls | None = None
+) -> Components:
     kinds = config.components
     real = {name for name, kind in kinds.model_dump().items() if kind == "real"}
     if missing := sorted(real - BUILT):
@@ -89,7 +113,11 @@ def build_components(config: Config, stopwatch: Stopwatch) -> Components:
         doc_index=(
             HybridDocIndex(config.pull) if kinds.doc_index == "real" else fakes.FakeDocIndex()
         ),
-        judge=fakes.FakeJudge(config, stopwatch),
+        judge=(
+            LlmJudge(config.judge, calls or build_model_calls(config, stopwatch))
+            if kinds.judge == "real"
+            else fakes.FakeJudge(config, stopwatch)
+        ),
     )
 
 
@@ -130,9 +158,10 @@ def replay(
 
     alerts: list[Alert] = []
     records: list[ledger.LedgerRecord] = []
+    calls = build_model_calls(config, build_stopwatch(config))
     with LiveStopwatch().measure() as wall:
         for path in paths:
-            sent, written = _replay_path(path, pages, monitors, config)
+            sent, written = _replay_path(path, pages, monitors, config, calls)
             alerts += sent
             records += written
     summary = {
@@ -141,17 +170,20 @@ def replay(
         "window": [pages[0].time_seen.isoformat(), pages[-1].time_seen.isoformat()],
         "monitors": len(monitors),
         "wall_s": round(wall.seconds, 3),
+        "model_calls": {
+            "live": calls.live,
+            "cached": calls.cached,
+            "spent_usd": round(calls.spent_usd, 4),
+        },
         "paths": {path: summarize(path, alerts, records) for path in paths},
     }
     return RunResult(alerts, records, summary)
 
 
-def search(
-    pages: Sequence[PageVersion], config: Config, texts: Sequence[str], at: datetime | None, k: int
-) -> list[tuple[DocHit, ChangeEvent]]:
-    """What pull's document search returns for one monitor (query first, then its examples)."""
-    stopwatch = build_stopwatch(config)
-    parts = build_components(config, stopwatch)
+def ingest_all(
+    pages: Sequence[PageVersion], config: Config, parts: Components
+) -> list[IngestedEvent]:
+    """The change events of these pages, for commands that run one stage alone."""
     ingestor = Ingestor(
         "pull",
         config,
@@ -159,19 +191,50 @@ def search(
         parts.embedder,
         parts.story_clusterer,
         parts.sent_state,
-        stopwatch,
+        build_stopwatch(config),
         ledger.MemoryLedger(),
     )
+    ordered = sorted(pages, key=lambda page: page.time_seen)
+    return [item for page in ordered if (item := ingestor.ingest(page))]
+
+
+def search(
+    pages: Sequence[PageVersion], config: Config, texts: Sequence[str], at: datetime | None, k: int
+) -> list[tuple[DocHit, ChangeEvent]]:
+    """What pull's document search returns for one monitor (query first, then its examples)."""
+    parts = build_components(config, build_stopwatch(config))
     until = at or max(page.time_seen for page in pages)
     events: dict[str, ChangeEvent] = {}
-    for page in sorted(pages, key=lambda page: page.time_seen):
-        if page.time_seen <= until and (item := ingestor.ingest(page)):
-            events[item.event.event_id] = item.event
-            parts.doc_index.add(item.event, item.vectors)
+    for item in ingest_all([p for p in pages if p.time_seen <= until], config, parts):
+        events[item.event.event_id] = item.event
+        parts.doc_index.add(item.event, item.vectors)
     vectors = parts.embedder.embed(texts, "query")
     since = until - timedelta(hours=config.pull.min_lookback_hours)
     hits = parts.doc_index.search(texts[0], vectors, since, until, k)
     return [(hit, events[hit.event_id]) for hit in hits]
+
+
+def judge(
+    pages: Sequence[PageVersion],
+    config: Config,
+    monitor: Monitor,
+    event_id: str,
+    sent_facts: tuple[str, ...],
+) -> Verdict | None:
+    """The judge's verdict on one change. None if the page version was dropped at ingest."""
+    fast = config.components.model_copy(update={"embedder": "fake", "doc_index": "fake"})
+    config = config.model_copy(update={"components": fast})
+    parts = build_components(config, build_stopwatch(config))
+    for item in ingest_all(pages, config, parts):
+        if item.event.event_id == event_id:
+            request = JudgeRequest(
+                event=item.event,
+                monitor=monitor,
+                story_id=item.story.story_id,
+                sent_facts=sent_facts,
+            )
+            return parts.judge.judge([request])[0]
+    return None
 
 
 def summarize(
@@ -188,12 +251,16 @@ def summarize(
 
 
 def _replay_path(
-    path: PathName, pages: Sequence[PageVersion], monitors: Sequence[Monitor], config: Config
+    path: PathName,
+    pages: Sequence[PageVersion],
+    monitors: Sequence[Monitor],
+    config: Config,
+    calls: ModelCalls,
 ) -> tuple[list[Alert], list[ledger.LedgerRecord]]:
     start, end = pages[0].time_seen, pages[-1].time_seen
     log = ledger.MemoryLedger()
     stopwatch = build_stopwatch(config)
-    parts = build_components(config, stopwatch)
+    parts = build_components(config, stopwatch, calls)
     log.write(
         ledger.RunStarted(
             path=path,

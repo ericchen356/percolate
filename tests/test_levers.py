@@ -8,6 +8,7 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, at, fixed_config, monitor,
 
 from percolate import doctor, explain, invariants, rundir, runner
 from percolate.cli import app
+from percolate.judge.cache import ModelCallError
 from percolate.stream.replay import load_pages
 
 BROAD = monitor("any-acme", "Acme AI news", mtype="broad")
@@ -171,3 +172,22 @@ def test_doctor_never_shows_the_key(monkeypatch):
     findings = doctor.diagnose()
     assert any("ANTHROPIC_API_KEY is set" in f.text for f in findings)
     assert not any("sk-very-secret" in f.text for f in findings)
+
+
+def test_judge_command():
+    cli = CliRunner()
+    shown = cli.invoke(app, ["judge", "battery-funding", "hw-corvane-first", "--fakes"])
+    assert shown.exit_code == 0 and shown.stdout.startswith(("ALERT", "no alert"))
+    typo = cli.invoke(app, ["judge", "battery-funding", "hw-corvane-typo-fix", "--fakes"])
+    assert "nothing new" in typo.stdout
+    assert cli.invoke(app, ["judge", "nobody", "hw-corvane-first", "--fakes"]).exit_code == 2
+
+
+def test_a_failed_model_call_stops_the_replay_with_one_line(monkeypatch, tmp_path):
+    def fail(*args):
+        raise ModelCallError("no credit")
+
+    monkeypatch.setattr(runner, "replay", fail)
+    shown = CliRunner().invoke(app, ["replay", "--fakes", "--out", str(tmp_path / "run")])
+    assert shown.exit_code == 1 and "stopped: no credit" in shown.output
+    assert not (tmp_path / "run").exists()

@@ -1,5 +1,7 @@
 """The `percolate` command: the levers described in docs/AGENT_WORKFLOW.md §3.1."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -9,11 +11,12 @@ import typer
 
 from percolate import doctor as doctor_checks
 from percolate import explain as explaining
+from percolate import ids, rundir, runner
 from percolate import invariants as run_invariants
-from percolate import rundir, runner
 from percolate.config import DEFAULT_CONFIG, FAKES, ROOT, load_config
 from percolate.eval import compare as comparing
 from percolate.eval.split import freeze_split as freezing
+from percolate.judge.cache import ModelCallError
 from percolate.stream.replay import load_monitors, load_pages
 from percolate.types import PathName
 
@@ -43,6 +46,16 @@ def _load(path: Path) -> rundir.Run:
         raise typer.Exit(2) from None
 
 
+@contextmanager
+def _model_errors() -> Iterator[None]:
+    """Show a failed model call as one line. The run stops: it never becomes a verdict."""
+    try:
+        yield
+    except ModelCallError as error:
+        typer.echo(f"stopped: {error}", err=True)
+        raise typer.Exit(1) from None
+
+
 def _fixture(relative: Path) -> Path:
     folder = ROOT / relative
     if not (folder / "pages.jsonl").exists():
@@ -69,13 +82,20 @@ def replay(
     folder = _fixture(relative)
     pages = load_pages(folder / "pages.jsonl")
     monitors = load_monitors(folder / "monitors.jsonl")
-    result = runner.replay(pages, monitors, config, CHOICES[path])
+    with _model_errors():
+        result = runner.replay(pages, monitors, config, CHOICES[path])
     rundir.save(result, config, str(relative), out)
     typer.echo(f"{len(pages)} page versions, {len(monitors)} monitors -> {out}")
     for name, counts in result.summary["paths"].items():
         typer.echo(
             f"  {name:<10} {counts['events_ingested']} changes, "
             f"{counts['events_dropped']} dropped, {counts['alerts']} alerts"
+        )
+    calls = result.summary["model_calls"]
+    if calls["live"] or calls["cached"]:
+        typer.echo(
+            f"  model calls: {calls['live']} live (${calls['spent_usd']:.4f}), "
+            f"{calls['cached']} from the cache"
         )
     typer.echo(f"  finished in {result.summary['wall_s']:.1f} s")
 
@@ -148,6 +168,37 @@ def search(
     for hit, event in runner.search(pages, config, [query, *(example or [])], when, k):
         seen = f"{event.time_seen:%m-%d %H:%M}"
         typer.echo(f"{hit.score:.4f}  {event.event_id[:12]}  {seen}  {event.title}")
+
+
+@app.command()
+def judge(
+    monitor: Annotated[str, typer.Argument(help="Monitor ID.")],
+    page: Annotated[str, typer.Argument(help="Page key in the fixture.")],
+    sent: Annotated[
+        list[str] | None, typer.Option(help="A fact already sent. Can be repeated.")
+    ] = None,
+    fixture: Annotated[str, typer.Option(help="Folder under paths.fixtures.")] = "tiny",
+    fakes: Annotated[bool, typer.Option("--fakes", help="Use the fake judge.")] = False,
+) -> None:
+    """Judge one page for one monitor."""
+    config = load_config(overlay=FAKES if fakes else None)
+    folder = _fixture(config.paths.fixtures / fixture)
+    monitors = {m.monitor_id: m for m in load_monitors(folder / "monitors.jsonl")}
+    pages = load_pages(folder / "pages.jsonl")
+    known = {p.key: ids.event_id(p.url, ids.content_hash(p.title, p.text)) for p in pages}
+    if monitor not in monitors or page not in known:
+        typer.echo(f"no such monitor or page in {folder}", err=True)
+        raise typer.Exit(2)
+    with _model_errors():
+        verdict = runner.judge(pages, config, monitors[monitor], known[page], tuple(sent or ()))
+    if verdict is None:
+        typer.echo("dropped at ingest: nothing new in this page version")
+        return
+    outcome = "no alert: " + ", ".join(verdict.failed_checks) if verdict.failed_checks else "ALERT"
+    typer.echo(f"{outcome} (confidence {verdict.confidence:.2f}, {verdict.model})")
+    typer.echo(verdict.reason)
+    for fact in verdict.facts:
+        typer.echo(f"- {fact}")
 
 
 @app.command("freeze-split")

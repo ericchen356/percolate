@@ -117,6 +117,15 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Traps: Similarities of unrelated texts start at about 0.65, so a threshold from another model means nothing here. torch is imported on first use; keep it out of module level, or every CLI command waits for it. FAISS aborts in the same process (D-022).
 - Status: real
 
+## src/percolate/judge/ (judge, prompt, cache)
+- Role: the one judge for every path: four checks, JSON output, escalation. `cache.py` makes the API calls, stores them and enforces the spending limit; the generator uses it too.
+- Run alone: `percolate judge <monitor> <page key> [--sent "<fact>"]`
+- Config keys: `judge`, `prices.judge_per_mtok`, `paths.cache`
+- Ledger events: none (decide logs `judged`)
+- Tests: `test_judge.py`, on the real SDK with a scripted transport
+- Traps: Any change to the prompt, schema or settings changes every cache key, and the next full run is paid for again (D-020). An API error stops the run; it must never turn into a "no alert" verdict. Latency is that of the last attempt, without retries (D-023).
+- Status: real
+
 ## src/percolate/push/pipeline.py
 - Role: each change looks up monitors
 - Run alone: `percolate replay --path push`
@@ -204,7 +213,6 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 
 | Module | Milestone |
 |---|---|
-| judge/judge.py | M1 |
 | push/monitor_index.py | M2 |
 | push/rerank.py | M2 |
 | push/calibrate.py | M2 |
