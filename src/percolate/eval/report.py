@@ -4,6 +4,7 @@ Everything is computed from saved runs. The caption and the limits are part of t
 that no number leaves the repo without its dataset, scale and stand-ins.
 """
 
+import textwrap
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -178,7 +179,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
     ]
     sweep = [
         [
-            f"${price:g}",
+            _dollars(price),
             *(
                 f"${result.cost(path, price, factor):.3g}"
                 for factor in (1, result.scale)
@@ -307,7 +308,17 @@ def draw(result: Result, path: Path) -> None:
         }
     )
     figure, axes = plt.subplots(
-        2, 2, figsize=(11, 7.6), height_ratios=[1.7, 1], layout="constrained"
+        2, 2, figsize=(11, 8.6), height_ratios=[1.7, 1], layout="constrained"
+    )
+    figure.suptitle(
+        f"Push against scheduled pull: {len(result.view.compared):,} monitors, "
+        f"{result.hours:.0f} hours of news",
+        **{"x": 0.012, "ha": "left", "fontsize": 14, "fontweight": "semibold", "color": INK},
+    )
+    # An image travels without its page, so it carries its own scope.
+    figure.supxlabel(
+        "\n".join(textwrap.wrap(caption(result).replace("`", ""), 165)),
+        **{"x": 0.012, "ha": "left", "fontsize": 8.5, "color": MUTED},
     )
     for axis, factor, title in (
         (axes[0, 0], 1.0, f"Cost on the sampled news ({_rate(result, 1)})"),
@@ -341,7 +352,8 @@ def _cost_panel(axis: Any, result: Result, factor: float, title: str) -> None:
     from matplotlib.ticker import FuncFormatter, NullFormatter
 
     prices = result.run.config.prices
-    sweep = sorted(prices.search_sweep)
+    low, high = min(prices.search_sweep), max(prices.search_sweep)
+    sweep = [low * (high / low) ** (i / 60) for i in range(61)]
     for name in ("push", "pull_gated"):
         costs = [result.cost(name, price, factor) for price in sweep]
         axis.plot(sweep, costs, color=COLORS[name], linewidth=2, solid_capstyle="round")
@@ -365,12 +377,17 @@ def _cost_panel(axis: Any, result: Result, factor: float, title: str) -> None:
     axis.set_xscale("log")
     axis.set_yscale("log")
     for ruler in (axis.xaxis, axis.yaxis):
-        ruler.set_major_formatter(FuncFormatter(lambda value, _: f"${value:,.10g}"))
+        ruler.set_major_formatter(FuncFormatter(lambda value, _: _dollars(value)))
         ruler.set_minor_formatter(NullFormatter())
     axis.margins(y=0.14)
     axis.set_xlabel("Price of one search (log scale)")
     axis.set_ylabel(f"Cost of {result.hours:.0f} hours (log scale)")
     _clean(axis, title, "y")
+
+
+def _dollars(value: float) -> str:
+    """Without an exponent, which `g` uses for small numbers."""
+    return f"${value:,.0f}" if value >= 1 else "$" + f"{value:.6f}".rstrip("0")
 
 
 def _rows(axis: Any, names: Sequence[str]) -> None:
