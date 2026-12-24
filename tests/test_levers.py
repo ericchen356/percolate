@@ -112,6 +112,20 @@ def test_explain_says_when_searches_ranked_a_change_too_low():
     assert "searches covered this change, and it never ranked in their top 2" in pull
 
 
+def test_explain_names_the_judge_cap():
+    news = [
+        page(f"n.example/{w}", 170, f"Acme AI raises {w} funding", f"A {w} note.") for w in "abc"
+    ]
+    news = [p.model_copy(update={"title": p.title + f" {i} million"}) for i, p in enumerate(news)]
+    config = fixed_config(pull={"max_judged_per_run": 1})
+    result = runner.replay([FILLER, *news, END], [ACME], config)
+    run = rundir.Run("r", result.alerts, result.records, result.summary, config)
+    final = [outcomes(run, event(run, p.title), "acme-funding")[2] for p in news]
+    assert sum("over the judge cap in every run" in line for line in final) >= 1
+    skipped = [r for r in run.records if r.type == "judge_skipped" and r.reason == "over_cap"]
+    assert skipped and all(r.story_id for r in skipped)
+
+
 def test_odd_line_separators_survive_a_round_trip(tmp_path):
     title = "Acme AI\u2028closes\u0085round"
     result = runner.replay(

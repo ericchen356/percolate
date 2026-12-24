@@ -7,7 +7,7 @@ from percolate import fakes, ledger
 from percolate.clock import FixedStopwatch
 from percolate.decide import DecisionStage
 from percolate.stream.ingest import Ingestor
-from percolate.types import Candidate
+from percolate.types import Candidate, ModelUsage
 
 
 class ScriptedJudge(fakes.FakeJudge):
@@ -133,3 +133,11 @@ def test_judge_input_does_not_depend_on_the_path_or_the_run_time():
         *("query", "url", "title", "text", "time_seen", "published", "is_update", "sent_facts")
     }
     assert request.payload()["time_seen"] == at(10).isoformat()
+
+
+def test_two_calls_to_one_model_are_both_charged():
+    usage = tuple(ModelUsage(model="m", input_tokens=n, output_tokens=1) for n in (100, 20))
+    world = World({"usage": usage}, pages=[NEWS])
+    world.decide((0, ACME))
+    [judged] = [r for r in world.log.records if r.type == "judged"]
+    assert (judged.ops["judge_in:m"], judged.ops["judge_out:m"]) == (120, 2)

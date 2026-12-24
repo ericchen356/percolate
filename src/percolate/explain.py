@@ -152,7 +152,7 @@ def _detail(record: LedgerRecord, monitor_id: str | None, event_id: str | None) 
             return f"{verdict}: cross-encoder {record.ce_score:.2f}, p={record.p_relevant:.2f}"
         case "judge_skipped":
             if record.reason == "over_cap":
-                return "over the per-run judge cap, left for the next run"
+                return "over the per-run judge cap, left for a later run"
             return f"near-copy group {record.copy_group[:12]}"
         case "judged":
             verdict = record.verdict

@@ -129,6 +129,7 @@ class PullSearcher:
             found, gate_s = self._apply_gate(self._gate, monitor, found, run.at, charged)
         chosen, over_cap = found[: cfg.max_judged_per_run], found[cfg.max_judged_per_run :]
         for candidate in over_cap:
+            story = self._events[candidate.event_id].story
             self._log.write(
                 ledger.JudgeSkipped(
                     path=self._path,
@@ -136,7 +137,8 @@ class PullSearcher:
                     event_id=candidate.event_id,
                     monitor_id=run.monitor_id,
                     reason="over_cap",
-                    copy_group=self._events[candidate.event_id].story.copy_group,
+                    story_id=story.story_id,
+                    copy_group=story.copy_group,
                     charged=charged,
                 )
             )
