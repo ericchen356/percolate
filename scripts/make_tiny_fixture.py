@@ -6,6 +6,8 @@ Step 2 (offline):  uv run --group fixture python scripts/make_tiny_fixture.py bu
 `fetch` downloads only the first few MB of each WARC file listed in sources.txt and writes
 the English articles it finds to .cache/tiny_fixture/articles.jsonl. `build` joins the chosen
 articles (selection.json) with the hand-written pages (handwritten.jsonl) into pages.jsonl.
+`fetch --files <WARC path> ... --out <file>` fetches other files, such as the seed headlines
+of `percolate generate-monitors`.
 Only the title, URL and first words of each article go into the repo.
 """
 
@@ -41,14 +43,13 @@ def download(path: str) -> bytes:
         return response.read()
 
 
-def fetch() -> None:
+def fetch(paths: list[str], articles: Path) -> None:
     import trafilatura
     from warcio.archiveiterator import ArchiveIterator
 
-    ARTICLES.parent.mkdir(parents=True, exist_ok=True)
+    articles.parent.mkdir(parents=True, exist_ok=True)
     seen: set[str] = set()
-    paths = (FIXTURE / "sources.txt").read_text(encoding="utf-8").split()
-    with ARTICLES.open("w", encoding="utf-8") as out, ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
+    with articles.open("w", encoding="utf-8") as out, ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
         for path, body in zip(paths, pool.map(download, paths), strict=True):
             kept = 0
             records = ArchiveIterator(io.BytesIO(body))
@@ -100,4 +101,11 @@ def build() -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("step", choices=["fetch", "build"])
-    {"fetch": fetch, "build": build}[parser.parse_args().step]()
+    parser.add_argument("--files", nargs="+", help="WARC paths. Default: sources.txt.")
+    parser.add_argument("--out", type=Path, default=ARTICLES)
+    args = parser.parse_args()
+    if args.step == "build":
+        build()
+    else:
+        listed = (FIXTURE / "sources.txt").read_text(encoding="utf-8").split()
+        fetch(args.files or listed, args.out)

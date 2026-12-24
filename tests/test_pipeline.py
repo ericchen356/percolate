@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 from worlds import ACME, END, FILLER, FUNDING, QUAKE, T0, UPDATE, at, fixed_config, monitor, page
 
-from percolate import ledger, runner
+from percolate import fakes, ledger, runner
 
 ACME_PAGE = page("acme.example/news", 10, "Acme AI closes round", FUNDING)
 
@@ -84,6 +84,32 @@ def test_same_story_in_other_words_alerts_once():
 def test_same_words_on_another_topic_sends_nothing():
     other = page("acme.example/jobs", 10, "Acme AI hires a new head of design", "She starts soon.")
     assert alerts(replay(other), "push") == []
+
+
+def test_warm_up_makes_the_same_judge_requests_as_the_replay(monkeypatch):
+    asked = []
+    judge = fakes.FakeJudge.judge
+
+    def recording(self, requests):
+        asked.extend(request.model_dump_json() for request in requests)
+        return judge(self, requests)
+
+    monkeypatch.setattr(fakes.FakeJudge, "judge", recording)
+    pages = [
+        FILLER,
+        ACME_PAGE,
+        # The same story again at one moment, so the second one depends on the facts just sent.
+        page("paper.example/acme", 90, "Acme AI closes bigger round", UPDATE),
+        page("blog.example/acme", 90, "Acme AI closes round, says blog", UPDATE + " It is big."),
+        page("quake.example/n", 95, "Earthquake", "A strong earthquake hit the coast of Japan."),
+        END,
+    ]
+    plain = runner.replay(pages, (ACME, QUAKE), fixed_config())
+    alone, asked[:] = Counter(asked), []
+    warmed = runner.replay(pages, (ACME, QUAKE), fixed_config(), warm_up=True)
+    assert Counter(asked) == alone + alone
+    assert any('"sent_facts":["' in request for request in alone)
+    assert (warmed.alerts, warmed.records) == (plain.alerts, plain.records)
 
 
 def test_two_replays_are_identical():

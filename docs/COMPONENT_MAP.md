@@ -108,6 +108,15 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Traps: A replay keeps the store in memory, because it must start empty. The TTL hides old facts but not the alert ID, so exactly the same alert is never sent twice.
 - Status: real
 
+## src/percolate/monitors/generate.py
+- Role: writes monitors from news headlines with an LLM: query, 3-5 example headlines, all four types
+- Run alone: `percolate generate-monitors <seeds.jsonl> <out.jsonl> --created-at <ISO time> [--count 20]`
+- Config keys: `generate`, `judge.concurrency`, `judge.max_spend_usd`
+- Ledger events: none
+- Tests: `test_generate.py`
+- Traps: Seeds must be older than `--created-at`, and a replay refuses monitors created after it starts, so no monitor has seen the test pages. Seeds come from `make_tiny_fixture.py fetch --files ... --out ...`. About one seed in ten is not news, so pass spare ones. One monitor costs about $0.004, so 2k cost about $8.
+- Status: real
+
 ## src/percolate/push/embed.py
 - Role: text to normalised vectors with E5, for push and pull (D-017)
 - Run alone: `percolate search "<query>"`
@@ -164,11 +173,11 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 
 ## src/percolate/runner.py
 - Role: builds the stages, replays each path separately
-- Run alone: `percolate replay --path both`
+- Run alone: `percolate replay --path both [--warm-up]`
 - Config keys: `components`
 - Ledger events: `run_started`, `monitor_routed`
 - Tests: `test_pipeline.py`
-- Traps: Paths never share a component instance. `both` means push, pull and pull_gated.
+- Traps: Paths never share a component instance. `both` means push, pull and pull_gated. `replay --warm-up` first makes the judge calls in parallel and throws the decisions away; use it for a cold run, and leave it out when the cache is full. It works because candidates never depend on a verdict. Keep it that way.
 - Status: real
 
 ## src/percolate/rundir.py
@@ -227,7 +236,6 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 | push/calibrate.py | M2 |
 | push/stories.py | M3 |
 | push/router.py | M3 |
-| monitors/generate.py | M1 |
 | eval/report.py | M2 |
 | eval/pool.py, eval/sweep.py | M3 |
 | stream/adapters/ | M3 |

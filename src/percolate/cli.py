@@ -12,7 +12,7 @@ import typer
 
 from percolate import doctor as doctor_checks
 from percolate import explain as explaining
-from percolate import ids, rundir, runner
+from percolate import ids, ledger, rundir, runner
 from percolate import invariants as run_invariants
 from percolate.config import DEFAULT_CONFIG, FAKES, ROOT, load_config
 from percolate.eval import compare as comparing
@@ -21,6 +21,7 @@ from percolate.eval.labels import load_labels
 from percolate.eval.split import freeze_split as freezing
 from percolate.eval.split import load_split
 from percolate.judge.cache import ModelCallError
+from percolate.monitors.generate import Seed
 from percolate.stream.replay import load_monitors, load_pages
 from percolate.types import PathName
 
@@ -87,6 +88,9 @@ def replay(
     fakes: Annotated[
         bool, typer.Option("--fakes", help="Use a fake for every stage: no key, no models.")
     ] = False,
+    warm_up: Annotated[
+        bool, typer.Option("--warm-up", help="First make the judge calls in parallel. Same result.")
+    ] = False,
 ) -> None:
     """Replay a fixture on the simulated clock and write a run directory."""
     config = load_config(config_file, overlay=FAKES if fakes else None)
@@ -95,8 +99,8 @@ def replay(
     pages = load_pages(folder / "pages.jsonl")
     monitors = load_monitors(folder / "monitors.jsonl")
     with _model_errors():
-        result = runner.replay(pages, monitors, config, CHOICES[path])
-    rundir.save(result, config, str(relative), out)
+        result = runner.replay(pages, monitors, config, CHOICES[path], warm_up=warm_up)
+    rundir.save(result, config, relative.as_posix(), out)
     typer.echo(f"{len(pages)} page versions, {len(monitors)} monitors -> {out}")
     for name, counts in result.summary["paths"].items():
         typer.echo(
@@ -254,6 +258,41 @@ def judge_check(
         typer.echo("no labelled rows for these monitors")
         return
     typer.echo(checking.report(rows, config.prices, show_all=show_all))
+
+
+@app.command("generate-monitors")
+def generate_monitors(
+    seeds: Annotated[Path, typer.Argument(help="JSONL with the title and time_seen of news.")],
+    out: Annotated[Path, typer.Argument(help="Where to write the monitors, as JSONL.")],
+    created_at: Annotated[
+        str, typer.Option(help="ISO time. After every seed and before the replay starts.")
+    ],
+    count: Annotated[int, typer.Option(help="Number of monitors.", min=1)] = 20,
+) -> None:
+    """Write monitors from news headlines with an LLM."""
+    config = load_config()
+    when = datetime.fromisoformat(created_at)
+    when = when if when.tzinfo else when.replace(tzinfo=UTC)
+    rows = [Seed.model_validate_json(line) for line in ledger.read_lines(seeds)]
+    try:
+        with _model_errors():
+            found, calls = runner.generate_monitors(rows, count, when, config)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    ledger.dump(found.monitors, out)
+    for monitor in found.monitors:
+        typer.echo(f"{monitor.mtype:<9}  {monitor.query}")
+    for title, reason in found.rejected:
+        typer.echo(f"rejected   {title}: {reason}")
+    typer.echo(
+        f"{len(found.monitors)} of {count} monitors -> {out}; model calls: {calls.live} live "
+        f"(${calls.spent_usd:.4f}), {calls.cached} from the cache"
+    )
+    if len(found.monitors) < count:
+        typer.echo("not enough usable seeds", err=True)
+        raise typer.Exit(1)
 
 
 @app.command("freeze-split")

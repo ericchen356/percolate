@@ -1,10 +1,12 @@
 """Builds the components, wires both paths and replays recorded pages on a simulated clock."""
 
-from collections import Counter
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any
+from itertools import groupby
+from typing import Any, Literal, NamedTuple
 
 from percolate import fakes, ids, ledger
 from percolate.clock import FixedStopwatch, LiveStopwatch, SimClock
@@ -13,6 +15,7 @@ from percolate.decide import DecisionStage
 from percolate.gate import RelevanceGate
 from percolate.judge.cache import ModelCalls
 from percolate.judge.judge import LlmJudge
+from percolate.monitors import generate as generating
 from percolate.monitors.state import SqliteSentState
 from percolate.pull.cron import CronScheduler, PullSearcher
 from percolate.pull.doc_index import HybridDocIndex
@@ -23,6 +26,7 @@ from percolate.stream.ingest import IngestedEvent, Ingestor
 from percolate.types import (
     Alert,
     Calibrator,
+    Candidate,
     ChangeEvent,
     Differ,
     DocHit,
@@ -30,6 +34,7 @@ from percolate.types import (
     Embedder,
     Judge,
     JudgeRequest,
+    Ledger,
     Monitor,
     MonitorIndex,
     PageVersion,
@@ -139,7 +144,10 @@ def replay(
     monitors: Sequence[Monitor],
     config: Config,
     paths: Sequence[PathName] = ALL_PATHS,
+    *,
+    warm_up: bool = False,
 ) -> RunResult:
+    """Replay the pages on each path. `warm_up` first fills the judge's cache in parallel."""
     if not pages:
         raise ValueError("nothing to replay: no page versions")
     pages = sorted(pages, key=lambda page: page.time_seen)
@@ -160,6 +168,8 @@ def replay(
     records: list[ledger.LedgerRecord] = []
     calls = build_model_calls(config, build_stopwatch(config))
     with LiveStopwatch().measure() as wall:
+        if warm_up:
+            _fill_judge_cache(paths, pages, monitors, config, calls)
         for path in paths:
             sent, written = _replay_path(path, pages, monitors, config, calls)
             alerts += sent
@@ -243,6 +253,18 @@ def judge_and_events(
     return parts.judge, {item.event.event_id: item for item in items}
 
 
+def generate_monitors(
+    seeds: Sequence[generating.Seed], count: int, created_at: datetime, config: Config
+) -> tuple[generating.Generated, ModelCalls]:
+    calls = build_model_calls(config, build_stopwatch(config), purpose="generate")
+    real = config.components.embedder == "real"
+    embedder = E5Embedder(config.embed) if real else fakes.FakeEmbedder(config.embed.dim)
+    found = generating.generate(
+        seeds, count, created_at, config.generate, calls, embedder, config.judge.concurrency
+    )
+    return found, calls
+
+
 def summarize(
     path: PathName, alerts: Sequence[Alert], records: Sequence[ledger.LedgerRecord]
 ) -> dict[str, Any]:
@@ -256,6 +278,15 @@ def summarize(
     }
 
 
+class Step(NamedTuple):
+    """What one change (push) or one scheduled run (pull) hands to the judge."""
+
+    candidates: list[Candidate]
+    at: datetime
+    lead_s: float
+    charged: bool
+
+
 def _replay_path(
     path: PathName,
     pages: Sequence[PageVersion],
@@ -263,10 +294,97 @@ def _replay_path(
     config: Config,
     calls: ModelCalls,
 ) -> tuple[list[Alert], list[ledger.LedgerRecord]]:
-    start, end = pages[0].time_seen, pages[-1].time_seen
     log = ledger.MemoryLedger()
+    parts = build_components(config, build_stopwatch(config), calls)
+    events: dict[str, IngestedEvent] = {}
+    by_id = {m.monitor_id: m for m in monitors}
+    stage = DecisionStage(path, by_id, events, parts.sent_state, parts.judge, log)
+    alerts: list[Alert] = []
+    for step in _steps(path, pages, monitors, config, parts, events, log):
+        alerts += stage.decide(
+            step.candidates, at=step.at, lead_s=step.lead_s, charged=step.charged
+        )
+    return alerts, log.records
+
+
+class _Remembering:
+    """An embedder that embeds each batch once. For the warm-up only: a replay must do, and
+    time, the work of every path."""
+
+    def __init__(self, embedder: Embedder, known: dict[tuple[str, tuple[str, ...]], Vectors]):
+        self._embedder = embedder
+        self._known = known
+
+    def embed(self, texts: Sequence[str], kind: Literal["query", "passage"]) -> Vectors:
+        key = (kind, tuple(texts))
+        if key not in self._known:
+            self._known[key] = self._embedder.embed(texts, kind)
+        return self._known[key]
+
+
+def _fill_judge_cache(
+    paths: Sequence[PathName],
+    pages: Sequence[PageVersion],
+    monitors: Sequence[Monitor],
+    config: Config,
+    calls: ModelCalls,
+) -> None:
+    """Make the judge calls of a replay in parallel, and throw the decisions away.
+
+    Candidates never depend on a verdict, and a verdict depends only on earlier ones for the
+    same monitor and story. So each (monitor, story) can be judged on its own, with the same
+    requests as in the replay. A call missed here is made by the replay itself.
+    """
+    by_id = {m.monitor_id: m for m in monitors}
+    work = []
+    vectors: dict[tuple[str, tuple[str, ...]], Vectors] = {}
+    for path in paths:
+        parts = build_components(config, build_stopwatch(config), calls)
+        parts = replace(parts, embedder=_Remembering(parts.embedder, vectors))
+        events: dict[str, IngestedEvent] = {}
+        lanes: dict[tuple[str, str], list[tuple[Step, Candidate]]] = defaultdict(list)
+        for step in _steps(path, pages, monitors, config, parts, events, ledger.MemoryLedger()):
+            for candidate in step.candidates:
+                story_id = events[candidate.event_id].story.story_id
+                lanes[candidate.monitor_id, story_id].append((step, candidate))
+        work += [(path, parts.judge, events, lane) for lane in lanes.values()]
+
+    def judge_lane(
+        path: PathName,
+        judge: Judge,
+        events: dict[str, IngestedEvent],
+        lane: list[tuple[Step, Candidate]],
+    ) -> None:
+        state = fakes.FakeSentState(config.state.ttl_days)
+        stage = DecisionStage(path, by_id, events, state, judge, ledger.MemoryLedger())
+        # By identity: two pages can arrive at the same time, and are then two steps.
+        for _, group in groupby(lane, key=lambda pair: id(pair[0])):
+            pairs = list(group)
+            step = pairs[0][0]
+            candidates = [candidate for _, candidate in pairs]
+            stage.decide(candidates, at=step.at, lead_s=step.lead_s, charged=step.charged)
+
+    pool = ThreadPoolExecutor(config.judge.concurrency)
+    try:
+        for done in [pool.submit(judge_lane, *item) for item in work]:
+            done.result()
+    finally:
+        # After an error, do not pay for the calls that have not started.
+        pool.shutdown(cancel_futures=True)
+
+
+def _steps(
+    path: PathName,
+    pages: Sequence[PageVersion],
+    monitors: Sequence[Monitor],
+    config: Config,
+    parts: Components,
+    events: dict[str, IngestedEvent],
+    log: Ledger,
+) -> Iterator[Step]:
+    """Everything a path does before the judge, in event-time order. Fills `events`."""
+    start, end = pages[0].time_seen, pages[-1].time_seen
     stopwatch = build_stopwatch(config)
-    parts = build_components(config, stopwatch, calls)
     log.write(
         ledger.RunStarted(
             path=path,
@@ -294,7 +412,6 @@ def _replay_path(
             )
         )
 
-    events: dict[str, IngestedEvent] = {}
     ingestor = Ingestor(
         path,
         config,
@@ -305,11 +422,8 @@ def _replay_path(
         stopwatch,
         log,
     )
-    by_id = {m.monitor_id: m for m in monitors}
-    stage = DecisionStage(path, by_id, events, parts.sent_state, parts.judge, log)
     gate = RelevanceGate(path, config.rerank.tau, parts.reranker, parts.calibrator, stopwatch, log)
     clock = SimClock(start)
-    alerts: list[Alert] = []
 
     if path == "push":
         # Monitors routed to pull are logged but not run here; the router arrives in M3.
@@ -320,8 +434,8 @@ def _replay_path(
             if item := ingestor.ingest(page):
                 events[item.event.event_id] = item
                 candidates, lead_s = matcher.match(item)
-                alerts += stage.decide(candidates, at=clock.now(), lead_s=lead_s)
-        return alerts, log.records
+                yield Step(candidates, clock.now(), lead_s, True)
+        return
 
     searcher = PullSearcher(
         path,
@@ -345,8 +459,7 @@ def _replay_path(
             clock.advance_to(item.at)
             charged = item.at <= end
             candidates, lead_s = searcher.search(item, charged=charged)
-            alerts += stage.decide(candidates, at=clock.now(), lead_s=lead_s, charged=charged)
-    return alerts, log.records
+            yield Step(candidates, clock.now(), lead_s, charged)
 
 
 def _in_time_order(pages: Sequence[PageVersion], runs: Any) -> list[PageVersion | ScheduledRun]:

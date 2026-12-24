@@ -186,7 +186,7 @@ def test_judge_command():
 
 
 def test_a_failed_model_call_stops_the_replay_with_one_line(monkeypatch, tmp_path):
-    def fail(*args):
+    def fail(*args, **options):
         raise ModelCallError("no credit")
 
     monkeypatch.setattr(runner, "replay", fail)
