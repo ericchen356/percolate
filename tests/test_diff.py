@@ -56,6 +56,7 @@ def test_typo_fixes_are_dropped(old, new):
         ("the merger was legal", "the merger was illegal"),
         ("a loss of 5 million", "a loss of 5 billion"),
         ("he was hired", "he was fired"),
+        ("it killed eight people", "it killed eighty people"),
         ("he can now leave", "he can not leave"),  # short words
         ("led by Hanson", "led by Hansen"),  # a name
         ("version 1.24a", "version 1.25a"),

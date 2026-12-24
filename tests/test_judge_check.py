@@ -36,6 +36,17 @@ def test_a_second_article_with_the_same_news_should_not_alert():
     assert [r.sent_facts for [r] in judge.batches] == [(), ("a",), ("a",)]
 
 
+def test_a_page_delivered_twice_is_judged_once():
+    judge = ScriptedJudge()
+    assert len(check([label(0), label(0)], judge)) == 1
+
+
+def test_an_alert_without_facts_counts_as_its_title_like_in_the_pipeline():
+    judge = ScriptedJudge({"facts": ()})
+    check([label(0), label(1)], judge)
+    assert [r.sent_facts for [r] in judge.batches] == [(), ("Title 0",)]
+
+
 def test_news_that_was_missed_is_still_wanted_from_the_next_article():
     judge = ScriptedJudge({"relevant": False})
     rows = check([label(0), label(1)], judge)

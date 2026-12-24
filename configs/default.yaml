@@ -77,7 +77,8 @@ pull:                        # follows Exa Monitors v2 (context doc 15)
 generate:
   model: claude-sonnet-5-6
   effort: medium
-  non_push_share: 0.05       # aggregate, negative and broad monitors (context doc 11.6)
+  max_tokens: 4096           # thinking counts towards it
+  non_push_share: 0.05      # aggregate, negative and broad monitors (context doc 11.6)
   max_query_similarity: 0.95 # placeholder; two queries above it count as the same monitor
 
 eval:

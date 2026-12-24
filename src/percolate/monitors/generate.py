@@ -20,7 +20,6 @@ from percolate.judge.cache import ModelCalls
 from percolate.types import Embedder, Monitor, MonitorType, UtcDatetime
 
 ATTEMPTS = 2  # an unusable answer is asked for once more
-MAX_TOKENS = 4096  # thinking counts towards it
 ID_WORDS = 6
 # Each monitor is written on its own, so without a hint nearly all start with "Alert me when".
 STYLES = (
@@ -79,17 +78,19 @@ class Seed(BaseModel):
 
 
 class Draft(BaseModel):
+    """Cleaned before the lengths are checked, or blanks and repeats would count."""
+
     model_config = ConfigDict(extra="forbid", strict=True)
 
     query: str = Field(min_length=1)
     examples: list[str] = Field(min_length=3, max_length=5)
 
-    @field_validator("query")
+    @field_validator("query", mode="before")
     @classmethod
     def strip(cls, value: str) -> str:
         return value.strip()
 
-    @field_validator("examples")
+    @field_validator("examples", mode="before")
     @classmethod
     def distinct(cls, value: list[str]) -> list[str]:
         return list(dict.fromkeys(text.strip() for text in value if text.strip()))
@@ -165,7 +166,7 @@ def body(seed: Seed, mtype: MonitorType, style: str, config: Generate) -> dict[s
         asked += f"Style: {style}\n"
     return {
         "model": config.model,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": config.max_tokens,
         "system": SYSTEM,
         "thinking": {"type": "adaptive"},
         "output_config": {

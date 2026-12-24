@@ -82,9 +82,7 @@ class ModelCalls:
             key_lock = self._key_locks[key]
         with key_lock:  # two threads never pay for the same request
             hit = path.exists()
-            entry = (
-                json.loads(path.read_text(encoding="utf-8")) if hit else self._fetch(request, path)
-            )
+            entry = _read(path) if hit else self._fetch(request, path)
         with self._lock:
             self.cached += hit
         response = entry["response"]
@@ -113,7 +111,10 @@ class ModelCalls:
         cost = 0.0
         try:
             raw = client.messages.with_raw_response.create(**request)
-            response = raw.json()
+            try:
+                response = _checked(raw.json())
+            except (ValueError, KeyError, TypeError) as error:
+                raise ModelCallError("the API sent a reply that is not a message") from error
             usage = self._usage(request["model"], response)
             cost = (usage.input_tokens * price.input + usage.output_tokens * price.output) / 1e6
         except anthropic.APIError as error:
@@ -158,6 +159,28 @@ class ModelCalls:
         return ModelUsage(
             model=model, input_tokens=usage["input_tokens"], output_tokens=usage["output_tokens"]
         )
+
+
+def _checked(response: Any) -> dict[str, Any]:
+    """The response, or an error if it lacks a part that is read later."""
+    usage = response["usage"]
+    numbers = [usage["input_tokens"], usage["output_tokens"]]
+    names = [response["stop_reason"], *(block["type"] for block in response["content"])]
+    if not all(isinstance(n, int) for n in numbers) or not all(isinstance(n, str) for n in names):
+        raise TypeError("a part of the response has the wrong type")
+    return response
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        _checked(entry["response"])
+        float(entry["duration_s"])
+    except (ValueError, KeyError, TypeError) as error:
+        raise ModelCallError(
+            f"damaged cache entry {path}. Delete it to make this call again."
+        ) from error
+    return entry
 
 
 def _write(path: Path, entry: dict[str, Any]) -> None:

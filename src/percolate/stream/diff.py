@@ -32,6 +32,15 @@ _NAME = rf"{_WORD}(?: (?:{_WORD}|de|del|der|van|von|bin|al|la)){{1,4}}"
 _ROLE = r"(?:[\w ]*(?:writer|reporter|correspondent|editor|journalist|columnist|contributor))"
 _BYLINE = re.compile(rf"By {_NAME}(?:(?:,| and|, and| &) {_NAME})*(?:,? (?i:{_ROLE}))?")
 
+# Two of these can be one letter apart ("eight" and "eighty"), and that is news, not a typo fix.
+_NUMBER_WORDS = frozenset(
+    """zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen
+    fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty
+    ninety hundred hundreds thousand thousands million millions billion billions trillion
+    trillions dozen dozens first second third fourth fifth sixth seventh eighth ninth tenth
+    single double triple""".split()
+)
+
 _WHEN_OR_COUNTER = re.compile(rf"{_WHEN}|{_COUNTER}", re.IGNORECASE)
 _TRAILING_DATE = re.compile(rf",? {_WHEN}$", re.IGNORECASE)
 _SEPARATOR = re.compile(r"\s*[|•·–—]\s*|\s+-\s+")
@@ -82,6 +91,7 @@ class BlockDiffer:
             and all(w.isalpha() and w.islower() for w in (x, y))
             and min(len(x), len(y)) >= self._typo_min_letters
             and x[0] == y[0]
+            and not (x in _NUMBER_WORDS and y in _NUMBER_WORDS)
             and _one_edit_apart(x, y)
         )
 

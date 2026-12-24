@@ -237,6 +237,21 @@ def test_an_api_error_stops_the_run_and_is_never_a_verdict(tmp_path, error):
     assert list(tmp_path.rglob("*.json")) == []
 
 
+def test_a_reply_that_is_not_a_message_stops_the_run(tmp_path):
+    with pytest.raises(ModelCallError, match="not a message"):
+        judge_one(tmp_path, (200, {"error": "from a proxy"}))
+    assert list(tmp_path.rglob("*.json")) == []
+
+
+@pytest.mark.parametrize("damage", ["", "{}", "null", '{"response": {"content": ['])
+def test_a_damaged_cache_entry_is_named_and_never_a_verdict(tmp_path, damage):
+    judge_one(tmp_path)
+    [path] = tmp_path.rglob("*.json")
+    path.write_text(damage, encoding="utf-8")
+    with pytest.raises(ModelCallError, match=path.stem):
+        judge_one(tmp_path)
+
+
 def test_a_batch_keeps_its_order_and_finished_calls_stay_in_the_cache(tmp_path):
     batch = [request(name=f"e{i}", text=f"Text {i}") for i in range(20)]
     api = Api()

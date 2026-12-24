@@ -122,6 +122,7 @@ class Pull(Section):
 class Generate(Section):
     model: str
     effort: Effort
+    max_tokens: PositiveInt
     non_push_share: float = Share
     max_query_similarity: float = Share
 

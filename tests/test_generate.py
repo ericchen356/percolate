@@ -112,6 +112,12 @@ def test_a_bad_answer_is_asked_for_once_more(tmp_path):
     assert len(writer.requests) == 4
 
 
+@pytest.mark.parametrize("bad", [("  ", EXAMPLES), ("News", ["a", "a ", " b", ""])])
+def test_blanks_and_repeats_do_not_count(tmp_path, bad):
+    writer = Writer({"alpha": [draft(*bad), draft(*bad)]})
+    assert run(tmp_path, writer, ["alpha"], 1).monitors == []
+
+
 def test_a_second_run_is_free_and_identical(tmp_path):
     first = run(tmp_path, Writer(), ["alpha", "bravo"], 2)
     writer = Writer()

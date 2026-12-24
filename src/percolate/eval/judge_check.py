@@ -39,9 +39,13 @@ def check(
     if heldout := sorted(m for m in monitors if split[m] != "dev"):
         raise ValueError(f"held-out monitors must not be used for tuning: {', '.join(heldout)}")
     lanes: dict[tuple[str, str], list[ResolvedLabel]] = defaultdict(list)
+    seen: set[tuple[str, str]] = set()
     for row in labels:
-        # A page version that was dropped at ingest never reaches the judge.
-        if row.label.monitor_id in monitors and row.event_id in events:
+        # A page version that was dropped at ingest never reaches the judge. A page delivered
+        # twice has two labels but one event, and the second delivery is dropped.
+        pair = (row.label.monitor_id, row.event_id)
+        if row.label.monitor_id in monitors and row.event_id in events and pair not in seen:
+            seen.add(pair)
             lanes[row.label.monitor_id, row.label.story or row.event_id].append(row)
     for lane in lanes.values():
         lane.sort(key=lambda row: (events[row.event_id].time_seen, row.event_id))
@@ -60,7 +64,7 @@ def check(
             found = Row(row, verdict, positive and row.label.update not in reported)
             rows.append(found)
             if found.alerted:
-                facts += verdict.facts
+                facts += verdict.facts or (request.event.title,)  # as in decide.py
                 reported.add(row.label.update)
         return rows
 
