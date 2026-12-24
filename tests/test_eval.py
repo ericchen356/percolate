@@ -10,7 +10,7 @@ from percolate import ids, rundir, runner
 from percolate.config import load_config
 from percolate.eval import compare, cost_model, metrics
 from percolate.eval.labels import Label, ResolvedLabel, load_labels
-from percolate.eval.split import split_monitors
+from percolate.eval.split import load_split, split_monitors
 from percolate.types import Alert
 
 PRICES = load_config().prices
@@ -97,6 +97,26 @@ def test_split_is_stable_and_stratified():
     }
 
 
+def test_a_new_monitor_moves_nobody():
+    types = {f"p{i}": "push" for i in range(10)}
+    frozen = split_monitors(types, 0.4, 7)
+    for extra in range(1, 12):
+        grown = types | {f"new{i}": "push" for i in range(extra)}
+        split = split_monitors(grown, 0.4, 7, frozen)
+        assert {m: split[m] for m in frozen} == frozen
+        assert set(split) == set(grown)
+        dev = sum(side == "dev" for side in split.values())
+        assert dev == round(len(grown) * 0.4)
+
+
+def test_a_frozen_split_must_cover_every_monitor(tmp_path):
+    assert load_split(tmp_path, {"a": "push"}, 0.4, 7) == split_monitors({"a": "push"}, 0.4, 7)
+    (tmp_path / "split.json").write_text('{"dev": ["a"], "heldout": ["b"]}')
+    assert load_split(tmp_path, {"a": "push"}, 0.4, 7) == {"a": "dev"}
+    with pytest.raises(ValueError, match="freeze-split.*: c"):
+        load_split(tmp_path, {"a": "push", "c": "push"}, 0.4, 7)
+
+
 def test_costs_by_hand():
     ops = {
         "search": 1000,
@@ -147,7 +167,9 @@ def run(tmp_path: Path):
     result = runner.replay(pages, monitors, config)
     rundir.save(result, config, str(fixture), tmp_path / "run")
     loaded = load_labels(fixture)
-    assert loaded and loaded[0].event_id == ids.event_id(news.url, ids.content_hash(news.text))
+    assert loaded and loaded[0].event_id == ids.event_id(
+        news.url, ids.content_hash(news.title, news.text)
+    )
     return rundir.load(tmp_path / "run")
 
 

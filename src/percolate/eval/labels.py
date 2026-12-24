@@ -36,7 +36,7 @@ def load_labels(fixture: Path) -> list[ResolvedLabel] | None:
     if not path.exists():
         return None
     event_ids = {
-        page.key: ids.event_id(page.url, ids.content_hash(page.text))
+        page.key: ids.event_id(page.url, ids.content_hash(page.title, page.text))
         for page in load_pages(fixture / "pages.jsonl")
     }
     labels = [Label.model_validate_json(line) for line in read_lines(path)]

@@ -260,7 +260,7 @@ class FakeJudge:
                     output_tokens=len(" ".join(facts)) // 4 + 1,
                 ),
             ),
-            cache_key=ids.cache_key(self._config.model, self._config.prompt_version, payload),
+            cache_key=ids.cache_key({**self._config.model_dump(mode="json"), "input": payload}),
             cache_hit=False,
             duration_s=lap.seconds,
             duration_source=lap.source,

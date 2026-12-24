@@ -11,7 +11,7 @@ from worlds import ACME, FUNDING, QUAKE, T0, at, fixed_config, page
 
 from percolate import fakes, ledger, runner, types
 from percolate.clock import FixedStopwatch, LiveStopwatch, SimClock, WallClock
-from percolate.config import load_config
+from percolate.config import FAKES, load_config
 from percolate.pull.cron import CronScheduler
 from percolate.stream.ingest import passages, source_delay
 
@@ -25,11 +25,22 @@ def test_types_round_trip_and_reject_naive_times():
 
 
 def test_config_rejects_unknown_keys_and_unpriced_judges():
-    assert load_config().components.judge == "fake"
+    assert set(fixed_config().components.model_dump().values()) == {"fake"}
     with pytest.raises(ValidationError, match="surprise"):
         load_config(overrides={"match": {"surprise": 1}})
     with pytest.raises(ValidationError, match="no entry for claude-x"):
         load_config(overrides={"judge": {"model": "claude-x"}})
+    with pytest.raises(ValidationError, match="no entry for claude-y"):
+        load_config(overrides={"generate": {"model": "claude-y"}})
+    with pytest.raises(ValidationError, match="fusion_depth"):
+        load_config(overrides={"pull": {"fusion_depth": 39}})
+
+
+def test_overrides_win_over_the_overlay_and_the_overlay_over_the_defaults():
+    assert load_config(overlay=FAKES).match.min_score == 0.2
+    both = load_config(overlay=FAKES, overrides={"match": {"min_score": 0.3}})
+    assert both.match.min_score == 0.3
+    assert both.match.top_k == load_config().match.top_k
 
 
 def test_every_ledger_record_type_round_trips(tmp_path):

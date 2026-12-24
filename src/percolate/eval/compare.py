@@ -1,13 +1,12 @@
 """The push-vs-pull table behind `percolate compare`."""
 
 from datetime import datetime, timedelta
-from pathlib import Path
 
 from percolate import ledger
 from percolate.config import ROOT, Prices
 from percolate.eval import cost_model, metrics
 from percolate.eval.labels import load_labels
-from percolate.eval.split import split_monitors
+from percolate.eval.split import load_split
 from percolate.rundir import Run
 
 
@@ -23,10 +22,10 @@ def report(run: Run, *, search_price: float | None = None, show_misses: bool = F
         if r.type == "monitor_routed" and r.monitor_id is not None
     }
     compared = {m for m, mtype in types.items() if mtype == "push"}
-    split = split_monitors(types, config.eval.dev_fraction, config.seed)
+    fixture = ROOT / run.summary["fixture"]  # an absolute path stays as it is
+    split = load_split(fixture, types, config.eval.dev_fraction, config.seed)
     heldout = {m for m in compared if split[m] == "heldout"}
-    fixture = Path(run.summary["fixture"])
-    labels = load_labels(fixture if fixture.is_absolute() else ROOT / fixture)
+    labels = load_labels(fixture)
 
     def score(path: str, monitors: set[str]) -> metrics.Scores:
         return metrics.score(

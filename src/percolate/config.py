@@ -7,12 +7,22 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
 
 ROOT = Path(__file__).parents[2]
 DEFAULT_CONFIG = ROOT / "configs/default.yaml"
+FAKES = ROOT / "configs/fakes.yaml"  # overlay: every stage a fake, so no key, model or network
 
 Kind = Literal["fake", "real"]
+Effort = Literal["low", "medium", "high"]
 Share = Field(gt=0, lt=1)
 
 
@@ -42,8 +52,15 @@ class Latency(Section):
     fixed_s: PositiveFloat
 
 
+class Diff(Section):
+    min_block_words: PositiveInt
+    typo_min_letters: PositiveInt
+
+
 class Embed(Section):
     model: str
+    revision: str
+    device: str
     dim: PositiveInt
     batch_size: PositiveInt
     max_vectors_per_change: PositiveInt
@@ -75,7 +92,12 @@ class JudgeConfig(Section):
     model: str
     escalation_model: str
     prompt_version: str
-    effort: Literal["low", "medium", "high"]
+    effort: Effort
+    thinking: Literal["adaptive", "disabled"]
+    max_tokens: PositiveInt
+    concurrency: PositiveInt
+    max_retries: NonNegativeInt
+    max_spend_usd: PositiveFloat
     escalate_between: tuple[float, float]
     timely_days: PositiveFloat
 
@@ -87,6 +109,21 @@ class Pull(Section):
     first_run_candidates: PositiveInt
     later_run_candidates: PositiveInt
     max_judged_per_run: PositiveInt
+    rrf_k: PositiveInt
+    fusion_depth: PositiveInt
+
+    @model_validator(mode="after")
+    def fusion_covers_the_results(self) -> "Pull":
+        if self.fusion_depth < max(self.first_run_candidates, self.later_run_candidates):
+            raise ValueError("fusion_depth must be at least the number of candidates per run")
+        return self
+
+
+class Generate(Section):
+    model: str
+    effort: Effort
+    non_push_share: float = Share
+    max_query_similarity: float = Share
 
 
 class Eval(Section):
@@ -115,6 +152,7 @@ class Config(Section):
     paths: Paths
     components: Components
     latency: Latency
+    diff: Diff
     embed: Embed
     match: Match
     rerank: Rerank
@@ -122,12 +160,13 @@ class Config(Section):
     state: State
     judge: JudgeConfig
     pull: Pull
+    generate: Generate
     eval: Eval
     prices: Prices
 
     @model_validator(mode="after")
-    def judge_models_have_prices(self) -> "Config":
-        for model in (self.judge.model, self.judge.escalation_model):
+    def models_have_prices(self) -> "Config":
+        for model in (self.judge.model, self.judge.escalation_model, self.generate.model):
             if model not in self.prices.judge_per_mtok:
                 raise ValueError(f"prices.judge_per_mtok has no entry for {model}")
         return self
@@ -141,5 +180,14 @@ def _merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
-def load_config(path: Path = DEFAULT_CONFIG, overrides: dict[str, Any] | None = None) -> Config:
-    return Config.model_validate(_merge(yaml.safe_load(path.read_text()), overrides or {}))
+def load_config(
+    path: Path = DEFAULT_CONFIG,
+    *,
+    overlay: Path | None = None,
+    overrides: dict[str, Any] | None = None,
+) -> Config:
+    """`overlay` replaces single values of `path`, and `overrides` replaces values of both."""
+    values = yaml.safe_load(path.read_text())
+    if overlay is not None:
+        values = _merge(values, yaml.safe_load(overlay.read_text()))
+    return Config.model_validate(_merge(values, overrides or {}))

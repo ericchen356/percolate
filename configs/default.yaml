@@ -21,8 +21,14 @@ latency:
   stopwatch: live            # live | fixed (fixed is for tests)
   fixed_s: 0.01
 
+diff:
+  min_block_words: 20        # shorter blocks are ignored if they are a date, counter or byline
+  typo_min_letters: 5        # shorter words are never treated as a typo fix
+
 embed:
   model: intfloat/e5-small-v2
+  revision: ffb93f3bd4047442299a41ebb6fa998a38507c52
+  device: cpu
   dim: 384
   batch_size: 64
   max_vectors_per_change: 3  # title + lead, then further chunks (context doc 11.3)
@@ -50,8 +56,13 @@ judge:
   escalation_model: claude-sonnet-5-6
   prompt_version: fake-1
   effort: low
+  thinking: adaptive         # adaptive | disabled (the escalation model only takes adaptive)
+  max_tokens: 4096           # thinking counts towards it
   escalate_between: [0.4, 0.7]
   timely_days: 7
+  concurrency: 8
+  max_retries: 6             # rate limits and network errors, with the SDK's backoff
+  max_spend_usd: 10          # a run stops with an error once its live calls cost this much
 
 pull:                        # follows Exa Monitors v2 (context doc 15)
   interval_minutes: 60
@@ -60,6 +71,14 @@ pull:                        # follows Exa Monitors v2 (context doc 15)
   first_run_candidates: 10
   later_run_candidates: 40
   max_judged_per_run: 10
+  fusion_depth: 100          # results taken from BM25 and from dense search before fusion
+  rrf_k: 60                  # the usual constant of reciprocal rank fusion
+
+generate:
+  model: claude-sonnet-5-6
+  effort: medium
+  non_push_share: 0.05       # aggregate, negative and broad monitors (context doc 11.6)
+  max_query_similarity: 0.95 # placeholder; two queries above it count as the same monitor
 
 eval:
   dev_fraction: 0.4

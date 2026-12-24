@@ -10,8 +10,9 @@ from percolate import doctor as doctor_checks
 from percolate import explain as explaining
 from percolate import invariants as run_invariants
 from percolate import rundir, runner
-from percolate.config import DEFAULT_CONFIG, ROOT, load_config
+from percolate.config import DEFAULT_CONFIG, FAKES, ROOT, load_config
 from percolate.eval import compare as comparing
+from percolate.eval.split import freeze_split as freezing
 from percolate.stream.replay import load_monitors, load_pages
 from percolate.types import PathName
 
@@ -41,6 +42,14 @@ def _load(path: Path) -> rundir.Run:
         raise typer.Exit(2) from None
 
 
+def _fixture(relative: Path) -> Path:
+    folder = ROOT / relative
+    if not (folder / "pages.jsonl").exists():
+        typer.echo(f"no fixture at {folder}", err=True)
+        raise typer.Exit(2)
+    return folder
+
+
 @app.command()
 def replay(
     fixture: Annotated[str, typer.Option(help="Folder under paths.fixtures.")] = "tiny",
@@ -49,14 +58,14 @@ def replay(
     ),
     out: Annotated[Path, typer.Option(help="Run directory to write.")] = Path("runs/dev"),
     config_file: Annotated[Path, typer.Option("--config")] = DEFAULT_CONFIG,
+    fakes: Annotated[
+        bool, typer.Option("--fakes", help="Use a fake for every stage: no key, no models.")
+    ] = False,
 ) -> None:
     """Replay a fixture on the simulated clock and write a run directory."""
-    config = load_config(config_file)
+    config = load_config(config_file, overlay=FAKES if fakes else None)
     relative = config.paths.fixtures / fixture
-    folder = ROOT / relative
-    if not (folder / "pages.jsonl").exists():
-        typer.echo(f"no fixture at {folder}", err=True)
-        raise typer.Exit(2)
+    folder = _fixture(relative)
     pages = load_pages(folder / "pages.jsonl")
     monitors = load_monitors(folder / "monitors.jsonl")
     result = runner.replay(pages, monitors, config, CHOICES[path])
@@ -114,6 +123,19 @@ def compare(
         comparing.report(_load(run), search_price=search_price, show_misses=misses) for run in runs
     ]
     typer.echo("\n\n".join(reports))
+
+
+@app.command("freeze-split")
+def freeze_split(
+    fixture: Annotated[str, typer.Option(help="Folder under paths.fixtures.")] = "tiny",
+) -> None:
+    """Add new monitors to the fixture's dev / held-out split. Nobody already in it moves."""
+    config = load_config()
+    folder = _fixture(config.paths.fixtures / fixture)
+    types = {m.monitor_id: m.mtype for m in load_monitors(folder / "monitors.jsonl")}
+    split = freezing(folder, types, config.eval.dev_fraction, config.seed)
+    dev = sum(side == "dev" for side in split.values())
+    typer.echo(f"{dev} dev and {len(split) - dev} held-out monitors -> {folder / 'split.json'}")
 
 
 @app.command()

@@ -1,0 +1,18 @@
+# Overlay for configs/default.yaml: a fake for every stage, so no key, model or network.
+# Used by the tests and by `percolate replay --fakes`.
+components:
+  differ: fake
+  embedder: fake
+  monitor_index: fake
+  reranker: fake
+  calibrator: fake
+  story_clusterer: fake
+  sent_state: fake
+  doc_index: fake
+  judge: fake
+
+match:
+  min_score: 0.2             # the fake embedder's similarities start at 0
+
+judge:
+  prompt_version: fake-1

@@ -8,6 +8,7 @@ from worlds import fixed_config
 from percolate import ids, invariants, rundir, runner
 from percolate.config import ROOT
 from percolate.eval.labels import load_labels
+from percolate.eval.split import load_split, split_monitors
 from percolate.fakes import jaccard, words
 from percolate.stream.replay import load_monitors, load_pages
 
@@ -20,7 +21,7 @@ needs_labels = pytest.mark.skipif(LABELS is None, reason="labels.jsonl is not ap
 
 
 def event_id(key):
-    return ids.event_id(BY_KEY[key].url, ids.content_hash(BY_KEY[key].text))
+    return ids.event_id(BY_KEY[key].url, ids.content_hash(BY_KEY[key].title, BY_KEY[key].text))
 
 
 def test_pages_have_unique_keys_and_enough_variety():
@@ -49,6 +50,15 @@ def test_monitors_cover_every_type_and_start_before_the_first_page():
     assert len({m.monitor_id for m in MONITORS}) == len(MONITORS)
     assert all(3 <= len(m.examples) <= 5 for m in MONITORS)
     assert max(m.created_at for m in MONITORS) < PAGES[0].time_seen
+
+
+def test_the_split_is_frozen_as_it_was_when_the_labels_were_approved():
+    config = fixed_config()
+    types = {m.monitor_id: m.mtype for m in MONITORS}
+    frozen = load_split(TINY, types, config.eval.dev_fraction, config.seed)
+    assert frozen == split_monitors(types, config.eval.dev_fraction, 7)
+    # Another seed must not move anyone.
+    assert frozen == load_split(TINY, types, config.eval.dev_fraction, 8)
 
 
 def test_example_headlines_are_not_copied_from_the_pages():
@@ -97,6 +107,12 @@ def run(tmp_path_factory):
 @pytest.mark.slow
 def test_replay_of_the_fixture_passes_every_invariant(run):
     assert [c.name for c in invariants.check_run(run) if c.problems] == []
+
+
+@pytest.mark.slow
+def test_alert_counts_on_fakes_are_unchanged_since_m0(run):
+    counts = {path: summary["alerts"] for path, summary in run.summary["paths"].items()}
+    assert counts == {"push": 85, "pull": 138, "pull_gated": 103}
 
 
 @pytest.mark.slow

@@ -21,7 +21,7 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 
 ## src/percolate/types.py, config.py
 - Role: contracts between stages; config schema
-- Config keys: all of `configs/default.yaml`
+- Config keys: all of `configs/default.yaml`. `configs/fakes.yaml` is an overlay that makes every stage a fake (`replay --fakes`, and all tests).
 - Ledger events: none
 - Tests: `test_contracts.py`
 - Traps: Track branches must not change them (`scripts/contract_guard.sh`). Unknown config keys are an error, and every judge model needs a price.
@@ -39,7 +39,7 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 - Role: every sha256 ID, digest and cache key
 - Ledger events: none
 - Tests: `test_clock_ids.py`
-- Traps: IDs are pinned in a test. Changing the scheme invalidates saved runs and labels.
+- Traps: IDs are pinned in a test. Changing the scheme invalidates saved runs and labels. The page hash covers title and text (D-021). The cache key takes the whole request body (D-020).
 - Status: real
 
 ## src/percolate/ledger.py
@@ -149,11 +149,11 @@ M0 is built with a fake for every model, index and store. The fakes compare word
 
 ## src/percolate/eval/ (labels, split, metrics, cost_model, compare)
 - Role: held-out recall and precision, cost, the push-vs-pull table
-- Run alone: `percolate compare <run> [--search-price X] [--misses]`
+- Run alone: `percolate compare <run> [--search-price X] [--misses]`, `percolate freeze-split`
 - Config keys: `eval`, `prices`
 - Ledger events: none
 - Tests: `test_eval.py`
-- Traps: Prices are applied after the run, so a new price needs no replay. Only push-type monitors are compared, recall uses held-out monitors only, and `--misses` shows dev monitors only.
+- Traps: Prices are applied after the run, so a new price needs no replay. Only push-type monitors are compared, recall uses held-out monitors only, and `--misses` shows dev monitors only. The split of a fixture is frozen in its `split.json`: run `freeze-split` after adding a monitor, and never delete the file.
 - Status: real
 
 ## tests/fixtures/tiny/

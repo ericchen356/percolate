@@ -61,7 +61,7 @@ class Ingestor:
         self._embed_op = ledger.EMBED_PASSAGE if path == "push" else ledger.INDEX_PASSAGE
 
     def ingest(self, page: PageVersion) -> IngestedEvent | None:
-        new_hash = ids.content_hash(page.text)
+        new_hash = ids.content_hash(page.title, page.text)
         event_id = ids.event_id(page.url, new_hash)
         key = {"path": self._path, "at": page.time_seen, "event_id": event_id}
         if not self._state.mark_event(event_id):

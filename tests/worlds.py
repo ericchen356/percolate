@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from percolate.config import Config, load_config
+from percolate.config import FAKES, Config, load_config
 from percolate.types import Monitor, PageVersion
 
 T0 = datetime(2026, 12, 14, tzinfo=UTC)
@@ -45,5 +45,6 @@ END = page("filler.example/end", 180, "Library hours", "The library opens at nin
 
 
 def fixed_config(**overrides: Any) -> Config:
-    """Fixed durations, so latencies can be asserted exactly."""
-    return load_config(overrides={"latency": {"stopwatch": "fixed", "fixed_s": 0.5}, **overrides})
+    """Fakes for every stage, and fixed durations so latencies can be asserted exactly."""
+    fixed = {"latency": {"stopwatch": "fixed", "fixed_s": 0.5}, **overrides}
+    return load_config(overlay=FAKES, overrides=fixed)

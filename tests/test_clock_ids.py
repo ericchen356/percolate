@@ -33,8 +33,8 @@ def test_stopwatches():
 
 def test_ids_are_pinned():
     # A change here invalidates every stored run, label and cache entry.
-    assert ids.event_id("https://a.example/x", ids.content_hash("hello")).startswith(
-        "1b350d8c2d690560"
+    assert ids.event_id("https://a.example/x", ids.content_hash("Title", "hello")).startswith(
+        "0e28b19712118ad6"
     )
 
 
@@ -43,8 +43,13 @@ def test_id_parts_cannot_run_together():
 
 
 def test_content_hash_ignores_whitespace_only():
-    assert ids.content_hash("a  b\n") == ids.content_hash("a b")
-    assert ids.content_hash("a b") != ids.content_hash("A b")
+    assert ids.content_hash("T  t", "a  b\n") == ids.content_hash("T t", "a b")
+    assert ids.content_hash("T", "a b") != ids.content_hash("T", "A b")
+
+
+def test_content_hash_covers_the_title():
+    assert ids.content_hash("Outage", "a") != ids.content_hash("Resolved", "a")
+    assert ids.content_hash("a b", "c") != ids.content_hash("a", "b c")
 
 
 def test_facts_digest_ignores_order_case_and_repeats():
@@ -52,11 +57,26 @@ def test_facts_digest_ignores_order_case_and_repeats():
     assert ids.facts_digest(["a"]) != ids.facts_digest(["a", "b"])
 
 
-def test_cache_key_depends_on_every_part():
-    payload = {"text": "t", "sent_facts": ["f"]}
-    base = ids.cache_key("m", "v1", payload)
-    assert base == ids.cache_key("m", "v1", {"sent_facts": ["f"], "text": "t"})
-    assert base != ids.cache_key("m2", "v1", payload)
-    assert base != ids.cache_key("m", "v2", payload)
-    assert base != ids.cache_key("m", "v1", {**payload, "text": "t2"})
-    assert base != ids.cache_key("m", "v1", {**payload, "sent_facts": []})
+def test_cache_key_depends_on_every_field_of_the_request():
+    request = {
+        "model": "m",
+        "system": "s",
+        "max_tokens": 9,
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "low", "format": {"schema": {"type": "object"}}},
+        "messages": [{"role": "user", "content": "x"}],
+    }
+    base = ids.cache_key(request)
+    assert base == ids.cache_key(dict(reversed(request.items())))
+    changed = [
+        {"model": "m2"},
+        {"system": "s2"},
+        {"max_tokens": 10},
+        {"thinking": {"type": "disabled"}},
+        {"output_config": {"effort": "medium", "format": {"schema": {"type": "object"}}}},
+        {"output_config": {"effort": "low", "format": {"schema": {"type": "array"}}}},
+        {"messages": [{"role": "user", "content": "y"}]},
+        {"a_setting_added_later": 1},
+    ]
+    keys = {ids.cache_key({**request, **change}) for change in changed}
+    assert len(keys) == len(changed) and base not in keys

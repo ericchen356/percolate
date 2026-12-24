@@ -18,9 +18,9 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text)).strip()
 
 
-def content_hash(text: str) -> str:
-    """Hash of a page version. Whitespace-only changes do not count as a change."""
-    return _digest("content", _squash(text))
+def content_hash(title: str, text: str) -> str:
+    """Hash of a page version (D-021). Whitespace-only changes do not count as a change."""
+    return _digest("content", _squash(title), _squash(text))
 
 
 def event_id(url: str, new_hash: str) -> str:
@@ -40,8 +40,9 @@ def alert_id(monitor_id: str, story_id: str, facts_digest: str) -> str:
     return _digest("alert", monitor_id, story_id, facts_digest)
 
 
-def cache_key(model: str, prompt_version: str, payload: dict[str, Any]) -> str:
-    return _digest("cache", model, prompt_version, payload)
+def cache_key(request: dict[str, Any]) -> str:
+    """Key of one model call: the whole request body, so no setting can be forgotten (D-020)."""
+    return _digest("cache", request)
 
 
 def config_hash(config: dict[str, Any]) -> str:
