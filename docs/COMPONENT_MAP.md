@@ -258,7 +258,7 @@ Only the story clusterer still has no real implementation: every path uses the w
 - Role: the large run: 48 hours of CC-NEWS, thinned evenly, and 2,000 generated monitors in `data/raw/news48/` (not in git)
 - Run alone: `percolate replay --fixture news48 --overlay configs/slice.yaml --warm-up --out runs/<name>`
 - Tests: none; `sampling.json` beside the pages holds the share of the news that was fetched
-- Traps: push's cost follows the change rate and a scheduled search does not, so always read the cost at the full rate too (D-030).
+- Traps: push's cost follows the change rate and a scheduled search does not, so always read the cost at the full rate too (D-030). The overlay puts the models on the GPU, which needs a CUDA build of torch: here that is a second environment, `.cache/venv-gpu`, and `percolate` is run from it.
 - Status: data
 
 ## tests/fixtures/tiny/
