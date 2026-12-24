@@ -1,10 +1,10 @@
 # Status
 
-- **Milestone:** M1 Pull path, all nine slices built. Plan: `docs/plans/M1.md`. M0 is closed.
+- **Milestone:** M1 Pull path is closed. Plan: `docs/plans/M1.md`. M0 is closed.
 - **Done:** slices 1-6 up to `bb293ee`; `judge-check` `918fce9`; Windows support `1b04ec6`; judge on and prompt frozen as `judge-1` `c0008b6`; generator and warm-up `b166961`; measurements `af8a356`; review fixes in the commit of this file. Nothing is pushed.
 - **In progress:** nothing.
 - **Next:** plan M2 with `/milestone M2` in a fresh context: monitor index, cross-encoder, calibration, `eval/report.py`, the 2k-monitor slice and E1. Start with the list "Before any E1 or E2 number".
-- **How to verify:** `/prove`. Last result PASS: `check.sh` ALL PASSED, invariants PASS, the same 278 alert IDs in four runs, no live calls. The verifier and reviewer pass. The eval-auditor blocked on one table in the plan, since corrected.
+- **How to verify:** `/prove`. Last result PASS: `check.sh` ALL PASSED, invariants PASS, the same 278 alert IDs in four runs, no live calls. Verifier, reviewer and eval-auditor pass, the auditor on its second round.
 - **Machines:** a cached replay takes about 100 s on the Windows machine and needs Git Bash. The judge cache is in `.cache/` and is not in git: a machine without it pays about $1.60 for a full run (use `--warm-up`). The key goes in `.env`; the first one expires on 2027-01-22.
 
 ## Open questions for Eric
@@ -25,13 +25,14 @@ None.
 
 **Before any E1 or E2 number**
 - A person checks the fixture labels row by row. They were accepted as drafted.
-- Pages already seen fill the 40 search slots: in the median later run on push-type monitors, 39 of 40. Pages over the cap can drop out unjudged (69 pairs on the fixture, no labelled dev loss). Favours push, and grows with the corpus.
+- Pages already seen fill the 40 search slots: in the median later run on push-type monitors, 39 of 40. Pages over the cap can drop out of the results unjudged (69 pairs on push-type monitors, no labelled dev loss). Favours push, and grows with the corpus.
+- Pages over the cap in pull's final run are lost (84 pairs on all monitors, none on push-type ones). Favours push.
 - BM25 searches the query only, not the examples. On dev monitors, adding them raised recall@10 from 0.93 to 1.00 and changed nothing at 20 or 40. Test it at 2k monitors. Favours push.
 - Pull's last run is free, including gate and judge work on changes inside the window. On a two-day replay this makes a daily break-even price about 10 times too high. Favours pull.
-- Pull is not charged for embedding changes, and its BM25 rebuild is not timed. Push pays for both kinds of work. Favours pull.
+- Pull is not charged for embedding changes; push is, and the time counts in its latency. Index upkeep is neither charged nor timed on either path. Favours pull.
 - Near-copies count towards pull's cap of 10 although they need no judge call. Slightly favours push.
 - One search carries four query vectors for the price of one. Favours pull.
-- The warm-up judges push first, while connections open, so push's judge latency is too high (p50 2.7 s at the start, 1.5 s later). Do not quote it.
+- The warm-up judges push first, while connections open, so push's judge latency is too high (for answers of 180-260 tokens, a median of 2.7 s at the start and 1.5 s later). Favours pull. Do not quote it.
 - After a warm-up the ledger says every verdict was cached. Record live and cached calls per path.
 - An alert on a later update does not count for an earlier one. Unlisted pairs count as wrong. There is no paired interval for push against pull. The ANN price does not grow with the number of monitors.
 - Source delay is known only for invented pages. Do not quote it.
