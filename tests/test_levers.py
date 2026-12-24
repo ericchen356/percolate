@@ -1,0 +1,124 @@
+"""invariants, explain, doctor and the CLI."""
+
+import json
+
+import pytest
+from typer.testing import CliRunner
+from worlds import ACME, END, FILLER, FUNDING, QUAKE, at, fixed_config, monitor, page
+
+from percolate import doctor, explain, invariants, rundir, runner
+from percolate.cli import app
+
+BROAD = monitor("any-acme", "Acme AI news", mtype="broad")
+NEWS = page("acme.example/news", 10, "Acme AI closes round", FUNDING)
+JOBS = page("acme.example/jobs", 30, "Acme opens an office", "Desks and chairs arrived.")
+
+
+@pytest.fixture
+def run(tmp_path):
+    copy = page("wire.example/acme", 90, "Acme AI closes round", FUNDING)
+    config = fixed_config()
+    result = runner.replay([FILLER, NEWS, JOBS, copy, END], [ACME, QUAKE, BROAD], config)
+    rundir.save(result, config, "tests/fixtures/none", tmp_path / "run")
+    return rundir.load(tmp_path / "run")
+
+
+def failing(run):
+    return {check.name for check in invariants.check_run(run) if check.problems}
+
+
+def test_a_good_run_passes(run):
+    assert len(run.alerts) > 0
+    assert failing(run) == set()
+
+
+def edit(run, kind, **changes):
+    """Change the first ledger record of this type."""
+    index = next(i for i, r in enumerate(run.records) if r.type == kind)
+    run.records[index] = run.records[index].model_copy(update=changes)
+
+
+def edit_alert(run, **changes):
+    run.alerts[0] = run.alerts[0].model_copy(update=changes)
+
+
+BREAKS = {
+    "every path ran": lambda r: r.summary["paths"].update(other={}),
+    "no duplicate alerts": lambda r: r.alerts.append(r.alerts[0]),
+    "every alert has a full trace": lambda r: edit_alert(r, monitor_id="quakes"),
+    "one judge config": lambda r: edit(r, "judged", judge_config_hash="other"),
+    "same stories on every path": lambda r: edit(r, "story_assigned", story_id="other"),
+    "no alert before its event": lambda r: edit_alert(r, alert_time=at(1)),
+    "latency and source delay reported": lambda r: edit(r, "event_ingested", source_delay_s=-1.0),
+    "summary matches the ledger": lambda r: edit(r, "candidate_scored", ops={"ce_pair": 9}),
+}
+
+
+@pytest.mark.parametrize("name", BREAKS)
+def test_each_invariant_catches_a_broken_run(run, name):
+    BREAKS[name](run)
+    assert name in failing(run)
+
+
+def test_every_invariant_has_a_breaking_test(run):
+    assert {check.name for check in invariants.check_run(run)} == set(BREAKS)
+
+
+def event(run, title, path="push"):
+    return next(
+        r.event_id
+        for r in run.records
+        if r.type == "event_ingested" and r.title == title and r.path == path
+    )
+
+
+def outcomes(run, event_id, monitor_id):
+    text = explain.explain(run, event_id, monitor_id)
+    assert text is not None
+    return [line.strip() for line in text.splitlines() if "=>" in line]
+
+
+def test_explain_names_the_stage_that_decided(run):
+    news = event(run, "Acme AI closes round")
+    assert outcomes(run, news, "acme-funding") == ["=> ALERT SENT"] * 3
+    push, pull, gated = outcomes(run, news, "quakes")
+    assert "did not return this monitor" in push
+    assert "relevant" in pull
+    assert "below tau" in gated
+    assert "routed to pull" in outcomes(run, news, "any-acme")[0]
+    copies = [r.event_id for r in run.records if r.type == "judge_skipped" and r.path == "push"]
+    assert "near-copy" in outcomes(run, copies[0], "acme-funding")[0]
+    assert outcomes(run, news, "nobody") == ["=> no such monitor in this run"] * 3
+
+
+def test_explain_accepts_every_kind_of_id_and_prefixes(run):
+    alert = run.alerts[0]
+    for key in (alert.alert_id, alert.alert_id[:12], alert.story_id, alert.monitor_id):
+        assert explain.explain(run, key)
+    assert "ALERT SENT" in (explain.explain(run, alert.alert_id) or "")
+    assert explain.explain(run, "unknown-id") is None
+
+
+def test_cli_round_trip(tmp_path):
+    cli, config = CliRunner(), fixed_config()
+    result = runner.replay([FILLER, NEWS, END], [ACME], config)
+    rundir.save(result, config, "tests/fixtures/none", tmp_path / "run")
+    out = str(tmp_path / "run")
+    assert "PASS" in cli.invoke(app, ["invariants", out]).stdout
+    shown = cli.invoke(app, ["explain", result.alerts[0].alert_id, "--run", out])
+    assert shown.exit_code == 0 and "ALERT SENT" in shown.stdout
+    assert cli.invoke(app, ["explain", "nothing", "--run", out]).exit_code == 1
+    table = cli.invoke(app, ["compare", out])
+    assert table.exit_code == 0 and "FAKE COMPONENTS" in table.stdout
+    assert cli.invoke(app, ["invariants", str(tmp_path)]).exit_code == 2
+    summary = json.loads((tmp_path / "run/summary.json").read_text())
+    summary["paths"]["push"]["alerts"] = 99
+    (tmp_path / "run/summary.json").write_text(json.dumps(summary))
+    assert cli.invoke(app, ["invariants", out]).exit_code == 1
+
+
+def test_doctor_never_shows_the_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-very-secret")
+    findings = doctor.diagnose()
+    assert any("ANTHROPIC_API_KEY is set" in f.text for f in findings)
+    assert not any("sk-very-secret" in f.text for f in findings)

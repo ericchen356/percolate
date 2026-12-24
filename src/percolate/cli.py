@@ -1,0 +1,127 @@
+"""The `percolate` command: the levers described in docs/AGENT_WORKFLOW.md §3.1."""
+
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from percolate import doctor as doctor_checks
+from percolate import explain as explaining
+from percolate import invariants as run_invariants
+from percolate import rundir, runner
+from percolate.config import DEFAULT_CONFIG, ROOT, load_config
+from percolate.eval import compare as comparing
+from percolate.stream.replay import load_monitors, load_pages
+from percolate.types import PathName
+
+app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
+
+
+class PathChoice(StrEnum):
+    push = "push"
+    pull = "pull"
+    pull_gated = "pull_gated"
+    both = "both"
+
+
+CHOICES: dict[PathChoice, tuple[PathName, ...]] = {
+    PathChoice.push: ("push",),
+    PathChoice.pull: ("pull",),
+    PathChoice.pull_gated: ("pull_gated",),
+    PathChoice.both: runner.ALL_PATHS,
+}
+
+
+def _load(path: Path) -> rundir.Run:
+    try:
+        return rundir.load(path)
+    except FileNotFoundError as error:
+        typer.echo(f"{path} is not a run directory: {error.filename} is missing", err=True)
+        raise typer.Exit(2) from None
+
+
+@app.command()
+def replay(
+    fixture: Annotated[str, typer.Option(help="Folder under paths.fixtures.")] = "tiny",
+    path: Annotated[PathChoice, typer.Option(help="both = push, pull and pull_gated.")] = (
+        PathChoice.both
+    ),
+    out: Annotated[Path, typer.Option(help="Run directory to write.")] = Path("runs/dev"),
+    config_file: Annotated[Path, typer.Option("--config")] = DEFAULT_CONFIG,
+) -> None:
+    """Replay a fixture on the simulated clock and write a run directory."""
+    config = load_config(config_file)
+    relative = config.paths.fixtures / fixture
+    folder = ROOT / relative
+    if not (folder / "pages.jsonl").exists():
+        typer.echo(f"no fixture at {folder}", err=True)
+        raise typer.Exit(2)
+    pages = load_pages(folder / "pages.jsonl")
+    monitors = load_monitors(folder / "monitors.jsonl")
+    result = runner.replay(pages, monitors, config, CHOICES[path])
+    rundir.save(result, config, str(relative), out)
+    typer.echo(f"{len(pages)} page versions, {len(monitors)} monitors -> {out}")
+    for name, counts in result.summary["paths"].items():
+        typer.echo(
+            f"  {name:<10} {counts['events_ingested']} changes, "
+            f"{counts['events_dropped']} dropped, {counts['alerts']} alerts"
+        )
+    typer.echo(f"  finished in {result.summary['wall_s']:.1f} s")
+
+
+@app.command()
+def explain(
+    key: Annotated[str, typer.Argument(help="Event, alert, story or monitor ID, or a prefix.")],
+    run: Annotated[Path, typer.Option(help="Run directory.")] = Path("runs/dev"),
+    monitor: Annotated[
+        str | None, typer.Option(help="With an event ID: what happened for this monitor.")
+    ] = None,
+) -> None:
+    """Show why something matched, or why it did not."""
+    text = explaining.explain(_load(run), key, monitor)
+    if text is None:
+        typer.echo(f"{key} does not name anything in {run}", err=True)
+        raise typer.Exit(1)
+    typer.echo(text)
+
+
+@app.command()
+def invariants(run: Path) -> None:
+    """Check the properties every run must have."""
+    checks = run_invariants.check_run(_load(run))
+    for check in checks:
+        typer.echo(f"{'FAIL' if check.problems else 'ok  '}  {check.name}")
+        for problem in check.problems[:10]:
+            typer.echo(f"        {problem}")
+    failed = sum(bool(check.problems) for check in checks)
+    typer.echo(f"invariants: {f'{failed} FAILED' if failed else 'PASS'}")
+    raise typer.Exit(1 if failed else 0)
+
+
+@app.command()
+def compare(
+    runs: Annotated[list[Path], typer.Argument(help="One or two run directories.")],
+    search_price: Annotated[
+        float | None, typer.Option(help="Re-price the saved run with this search price.")
+    ] = None,
+    misses: Annotated[bool, typer.Option(help="List labelled news without an alert.")] = False,
+) -> None:
+    """Print the push-vs-pull table."""
+    reports = [
+        comparing.report(_load(run), search_price=search_price, show_misses=misses) for run in runs
+    ]
+    typer.echo("\n\n".join(reports))
+
+
+@app.command()
+def doctor() -> None:
+    """Check that this machine can run the configured pipeline."""
+    findings = doctor_checks.diagnose()
+    for finding in findings:
+        typer.echo(f"{finding.status:<4}  {finding.text}")
+    raise typer.Exit(1 if any(f.status == "fail" for f in findings) else 0)
+
+
+if __name__ == "__main__":
+    app()
