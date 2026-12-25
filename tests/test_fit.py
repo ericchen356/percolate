@@ -150,6 +150,15 @@ def test_a_news_run_is_fitted_on_its_blind_labels(tmp_path):
     with pytest.raises(ValueError, match="1 monitors of the recall reference"):
         fit.collect(saved(["push"], "leaked"))
 
+    # A fixture with its own labels keeps its own split (D-009).
+    run = rundir.load(tmp_path / "run")
+    for name in ("labels.jsonl", "pages.jsonl"):
+        (tmp_path / name).write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="held-out monitors of its own"):
+        blind.news_for_choosing(run)
+    with pytest.raises(ValueError, match="ungated pull"):
+        fit.collect(run)
+
 
 def test_the_committed_curves_were_not_fitted_on_the_reference():
     listed = (ROOT / load_config().eval.reference).read_text(encoding="utf-8").splitlines()

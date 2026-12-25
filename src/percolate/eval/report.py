@@ -287,6 +287,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
             result.labels,
         ):
             raise ValueError("the runs were labelled apart: give both to one blind-label call")
+        _threshold(ablation.run, ablation.view)  # refuses one fitted on the reference
         columns += [(f"{NAMES[path]} {NO_CE}", ablation, path) for path in ("push", "pull_gated")]
 
     def priced(cell) -> list[str]:
@@ -411,8 +412,8 @@ def _threshold(run: Run, view: compare.View) -> str:
             text += f" Cost, latency and alert counts cover {both} of the fitting monitors as well."
         return text
     return (
-        "The calibration file of this run is no longer in `configs/calibration`, so this page "
-        "cannot say which monitors the threshold was fitted on. See `docs/results/README.md`."
+        "No file in `configs/calibration` names the monitors that the threshold of this run was "
+        "fitted on, so this page cannot say which monitors they are. See `docs/results/README.md`."
     )
 
 

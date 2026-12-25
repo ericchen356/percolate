@@ -46,6 +46,7 @@ def collect(run: Run) -> Data:
     config = run.config
     if config.rerank.tau > 0:
         raise ValueError("calibrate needs a run made with rerank.tau 0, or it misses pairs")
+    blind.refuse_reference(run)
     view = View(run)
     labels = load_labels(view.fixture)
     if labels is None:
