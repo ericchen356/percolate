@@ -74,6 +74,15 @@ class PathResult:
 
 
 @dataclass(frozen=True)
+class Cut:
+    """A lower (or higher) threshold for the gate that push and gated pull share."""
+
+    kept: int  # pieces of wanted news
+    pages: int  # that would pass, on the monitors that all paths ran
+    judging: tuple[float, float] | None  # change in judge cost on all monitors, low and high
+
+
+@dataclass(frozen=True)
 class Result:
     run: Run
     view: compare.View
@@ -81,7 +90,7 @@ class Result:
     versus: dict[str, metrics.Difference | None]  # recall of push minus the other path
     labels: list[blind.BlindLabel] | None
     near_misses: int  # pages above the similarity cut that the judge turned down
-    curve: list[tuple[int, int]]  # wanted news kept, and pages judged, at ever lower cuts
+    curve: list[Cut]  # at ever lower thresholds
     wanted: int
     changes: int
     hours: float
@@ -99,18 +108,17 @@ class Result:
         path: str,
         search_price: float | None = None,
         factor: float = 1,
-        judging: float = 1,
+        judging: float = 0,
     ) -> float:
-        """`factor` is the change rate against this run, `judging` the pages sent to the judge
-        against this run, at the same cost for each page."""
+        """`factor` is the change rate against this run, `judging` what another gate would add
+        to the judge's cost in this run."""
         prices = self.prices
         if search_price is not None:
             prices = prices.model_copy(update={"search": search_price})
         ops = self.paths[path].ops
         assert ops is not None, f"{path} ran only a sample of the monitors"
-        whole = cost_model.at_change_rate(ops, factor)
-        whole = {op: n * (judging if op.startswith("judge_") else 1) for op, n in whole.items()}
-        return cost_model.total_cost(whole, prices)
+        whole = cost_model.total_cost(cost_model.at_change_rate(ops, factor), prices)
+        return whole + factor * judging
 
     def break_even(self, path: str, factor: float = 1) -> float | None:
         """The search price at which this pull path costs as much as push."""
@@ -173,7 +181,7 @@ def collect(run: Run, prices: Prices) -> Result:
         },
         labels=labels,
         near_misses=len(blind.near_misses([run], view.shared)),
-        curve=gate_curve(run.records, labels or (), view.shared),
+        curve=gate_curve(run.records, labels or (), view.shared, view.compared, prices),
         wanted=len({(x.monitor_id, x.news) for x in labels or () if x.alerted and x.wanted}),
         changes=max(s["events_ingested"] for s in run.summary["paths"].values()),
         hours=(end - start) / timedelta(hours=1),
@@ -192,22 +200,77 @@ def collect(run: Run, prices: Prices) -> Result:
 def gate_curve(
     records: Sequence[ledger.LedgerRecord],
     labels: Sequence[blind.BlindLabel],
-    monitors: Collection[str],
-) -> list[tuple[int, int]]:
-    """For each piece of wanted news that the gate scored, in order of score: how many of them a cut
-    at its score keeps, and how many pages of all these monitors would go to the judge."""
+    shared: Collection[str],
+    compared: Collection[str],
+    prices: Prices,
+) -> list[Cut]:
+    """For each piece of wanted news that the gate scored, in order of score: what a threshold at
+    its score would keep and cost.
+
+    Ungated pull judged nearly all pages of the shared monitors, so the cost of the pages that a
+    lower threshold adds is known there. The low estimate takes their mean cost for all
+    monitors. The high one corrects it by how much more a judged page costs today on all
+    monitors than on the shared ones.
+    """
     news = {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted}
-    scores: list[float] = []
+    scored = {
+        (str(r.monitor_id), str(r.event_id)): (r.score, r.passed)
+        for r in records
+        if r.type == "candidate_scored" and r.path == "pull_gated" and r.monitor_id in compared
+    }
     best: dict[tuple[str, str], float] = {}
+    for key, (score, _) in scored.items():
+        if key[0] in shared and (event := news.get(key)):
+            best[key[0], event] = max(score, best.get((key[0], event), score))
+    today = _judge_costs(records, "pull_gated", prices)
+    ungated = _judge_costs(records, "pull", prices)
+    here, everywhere = (
+        _mean([cost for (monitor, _), cost in today.items() if monitor in monitors])
+        for monitors in (shared, compared)
+    )
+    ratio = everywhere / here if here and everywhere else 1.0
+
+    def judging(threshold: float) -> tuple[float, float] | None:
+        added = [k for k, (score, passed) in scored.items() if score >= threshold and not passed]
+        saved = sum(
+            today.get(key, 0.0)
+            for key, (score, passed) in scored.items()
+            if passed and score < threshold
+        )
+        if not added:
+            return -saved, -saved
+        each = _mean([ungated[key] for key in added if key in ungated])
+        if each is None:
+            return None
+        low, high = sorted((len(added) * each, len(added) * each * ratio))
+        return low - saved, high - saved
+
+    return [
+        Cut(
+            kept=kept,
+            pages=sum(
+                score >= cut for (monitor, _), (score, _) in scored.items() if monitor in shared
+            ),
+            judging=judging(cut),
+        )
+        for kept, cut in enumerate(sorted(best.values(), reverse=True), start=1)
+    ]
+
+
+def _judge_costs(
+    records: Sequence[ledger.LedgerRecord], path: str, prices: Prices
+) -> dict[tuple[str, str], float]:
+    """What the judge cost for each page that reached it. A near-copy of a judged page is free."""
+    costs: dict[tuple[str, str], float] = {}
     for r in records:
-        if r.type != "candidate_scored" or r.path != "pull_gated" or r.monitor_id not in monitors:
-            continue
-        scores.append(r.score)
-        if event := news.get((str(r.monitor_id), str(r.event_id))):
-            key = (str(r.monitor_id), event)
-            best[key] = max(r.score, best.get(key, r.score))
-    cuts = sorted(best.values(), reverse=True)
-    return [(kept, sum(s >= cut for s in scores)) for kept, cut in enumerate(cuts, start=1)]
+        if r.path == path and r.type in ("judged", "judge_skipped"):
+            key = (str(r.monitor_id), str(r.event_id))
+            costs[key] = costs.get(key, 0.0) + cost_model.total_cost(r.ops, prices)
+    return costs
+
+
+def _mean(values: Sequence[float]) -> float | None:
+    return sum(values) / len(values) if values else None
 
 
 def markdown(result: Result, ablation: Result | None, chart: str) -> str:
@@ -366,25 +429,25 @@ def _gate_section(result: Result, ablation: Result | None) -> list[str]:
     rows = []
     for share in KEPT_SHARES:
         need = math.ceil(share * result.wanted)
-        pages = [next((n for kept, n in r.curve if kept >= need), None) for _, r in columns]
+        cuts = [next((cut for cut in r.curve if cut.kept >= need), None) for _, r in columns]
         row = [f"{share:.0%} ({need} of {result.wanted})"]
-        row += ["-" if n is None else f"{n:,}" for n in pages]
-        more = None if pages[0] is None else pages[0] / max(result.judged_now, 1)
+        row += ["-" if cut is None else f"{cut.pages:,}" for cut in cuts]
+        judging = cuts[0].judging if cuts[0] else None
         for factor in (1, result.scale):
-            costs = [
-                "-" if more is None else f"${result.cost(path, None, factor, more):,.3g}"
-                for path in ("push", "pull_gated")
-            ]
-            row.append(" / ".join(costs))
+            for path in ("push", "pull_gated"):
+                ends = [f"${result.cost(path, None, factor, x):,.3g}" for x in judging or ()]
+                row.append(" to ".join(dict.fromkeys(ends)) or "-")
         rows.append(row)
     return [
         "## What a looser gate would cost",
         "",
-        f"Pages that would go to the judge for the {len(result.view.shared)} monitors, by the "
-        f"share of wanted news that the gate keeps. Today it is {result.judged_now:,} pages. A "
+        f"Pages that would pass the gate for the {len(result.view.shared)} monitors, by the "
+        f"share of wanted news that the gate keeps. Today {result.judged_now:,} pages pass. A "
         "dash means that the similarity cut before the gate already lost too many. The costs are "
-        "estimates for push / gated pull with the first gate and all monitors, at "
-        f"{_per_1000(result.prices.search)}: judge cost grows with the pages. This is read off the "
+        f"estimates for the first gate and all monitors, at {_per_1000(result.prices.search)}. "
+        "They price the added pages from what ungated pull paid the judge for them. The low end "
+        "takes that cost as it is. The high end raises it, because a page that passes today costs "
+        f"more on all monitors than on these {len(result.view.shared)}. This is read off the "
         "result itself: it shows the size of the problem and must not be used to choose a "
         "threshold.",
         "",
@@ -392,8 +455,10 @@ def _gate_section(result: Result, ablation: Result | None) -> list[str]:
             [
                 "Wanted news kept",
                 *(f"Pages, gate: {name}" for name, _ in columns),
-                "Cost, sampled news",
-                "Cost, whole feed",
+                "Push, sampled news",
+                "Gated pull, sampled news",
+                "Push, whole feed",
+                "Gated pull, whole feed",
             ],
             rows,
         ),
@@ -519,20 +584,31 @@ def _cost_panel(axis: Any, result: Result, factor: float, title: str) -> None:
     low, high = min(prices.search_sweep), max(prices.search_sweep)
     sweep = [low * (high / low) ** (i / 60) for i in range(61)]
     shown = [1000 * price for price in sweep]
-    for name in ("push", "pull_gated"):
+    for name, side in (("push", "top"), ("pull_gated", "bottom")):
         costs = [result.cost(name, price, factor) for price in sweep]
         axis.plot(shown, costs, color=COLORS[name], linewidth=2, solid_capstyle="round")
+        # A value is only shown on one of the two marked prices: it means nothing without one.
+        cost = result.cost(name, prices.search, factor)
         axis.plot(
-            *(shown[-1:], costs[-1:]),
-            **{"marker": "o", "markersize": 8, "markeredgewidth": 2},
+            *([1000 * prices.search], [cost]),
+            **{"marker": "o", "markersize": 8, "markeredgewidth": 2, "zorder": 3},
             **{"color": COLORS[name], "markeredgecolor": SURFACE},
         )
         axis.annotate(
-            f"{NAMES[name]}  ${costs[-1]:,.3g}",
-            (shown[-1], costs[-1]),
-            **{"xytext": (0, 9), "textcoords": "offset points", "ha": "right", "color": INK},
-            bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1.5},  # over the price line
+            f"{NAMES[name]}  ${cost:,.3g}",
+            (1000 * prices.search, cost),
+            **{"xytext": (-9, -5 if side == "top" else 5), "textcoords": "offset points"},
+            **{"ha": "right", "va": side, "color": INK},
         )
+    both = [
+        f"{NAMES[name]}  ${result.cost(name, prices.search_compute, factor):,.3g}"
+        for name in ("pull_gated", "push")
+    ]
+    axis.annotate(
+        "\n".join(both),
+        (1000 * prices.search_compute, result.cost("pull_gated", prices.search_compute, factor)),
+        **{"xytext": (7, 7), "textcoords": "offset points", "va": "bottom", "color": INK},
+    )
     for price, name in ((prices.search_compute, "Measured"), (prices.search, "Assumed")):
         axis.axvline(1000 * price, color=MUTED, linewidth=1.5, linestyle=(0, (4, 2.7)), zorder=1)
         axis.annotate(
@@ -555,7 +631,7 @@ def _cost_panel(axis: Any, result: Result, factor: float, title: str) -> None:
 def _dollars(value: float) -> str:
     """Without an exponent, which `g` uses for small numbers."""
     if value >= 1:
-        return f"${value:,.0f}"
+        return f"${value:,.2f}".removesuffix(".00")
     if value >= 0.1:
         return f"${value:.2f}"
     digits = 1 - math.floor(math.log10(value))  # two significant ones

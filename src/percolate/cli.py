@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 
 from percolate import doctor as doctor_checks
 from percolate import explain as explaining
@@ -61,6 +62,9 @@ def _load(path: Path) -> rundir.Run:
         return rundir.load(path)
     except FileNotFoundError as error:
         typer.echo(f"{path} is not a run directory: {error.filename} is missing", err=True)
+        raise typer.Exit(2) from None
+    except ValidationError as error:
+        typer.echo(f"{path} was made by another version: {error}", err=True)
         raise typer.Exit(2) from None
 
 

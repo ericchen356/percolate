@@ -5,11 +5,13 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 
 from percolate import rundir, runner
+from percolate.cli import app
 from percolate.config import load_config
-from percolate.eval import blind, cost_model, metrics, report
+from percolate.eval import blind, metrics, report
 from percolate.judge.cache import Call
 from percolate.types import ModelUsage
 
@@ -120,24 +122,43 @@ def test_wanted_pages_about_one_event_become_one_piece_of_news():
     assert blind.as_labels([*labels, control]) == truth
 
 
-def test_the_gate_curve_counts_the_pages_judged_for_each_story_kept(run):
+def test_the_gate_curve_counts_and_prices_the_pages_for_each_piece_of_news_kept(run):
     [scored, *_] = [r for r in run.records if r.type == "candidate_scored"]
+    [judged, *_] = [r for r in run.records if r.type == "judged"]
+    model = CONFIG.model
+    dollar = {f"judge_in:{model}": round(1e6 / PRICES.judge_per_mtok[model].input)}
 
-    def pair(event, score):
-        fields = {"event_id": event, "monitor_id": "m", "path": "pull_gated", "score": score}
-        return scored.model_copy(update=fields)
+    def pair(event, score, monitor="m"):
+        fields = {"event_id": event, "monitor_id": monitor, "path": "pull_gated", "score": score}
+        return scored.model_copy(update={**fields, "passed": score >= 8})
+
+    def paid(event, dollars, path, monitor="m"):
+        ops = {op: n * dollars for op, n in dollar.items()}
+        fields = {"event_id": event, "monitor_id": monitor, "path": path, "ops": ops}
+        return judged.model_copy(update=fields)
 
     def wanted(event, news, value=True):
         fields = {"monitor_id": "m", "event_id": event, "story_id": event, "reason": ""}
         return blind.BlindLabel(**fields, alerted=True, wanted=value, news=news)
 
-    records = [pair(f"e{score}", score) for score in (9, 8, 5, 4, 1)]
+    def curve(records, compared):
+        found = report.gate_curve(records, labels, {"m"}, compared, PRICES)
+        return [(c.kept, c.pages, c.judging and tuple(map(round, c.judging))) for c in found]
+
     labels = [wanted("e8", "a"), wanted("e4", "a"), wanted("e1", "b"), wanted("e9", "c", False)]
-    labels.append(wanted("unseen", "d"))  # cut before the gate, so no cut keeps it
-    assert report.gate_curve(records, labels, {"m"}) == [(1, 2), (2, 5)]
-    # A monitor without any wanted page still costs judge calls.
-    silent = pair("e9", 9).model_copy(update={"monitor_id": "silent"})
-    assert report.gate_curve([*records, silent], labels, {"m", "silent"}) == [(1, 3), (2, 6)]
+    labels.append(wanted("unseen", "d"))  # cut before the gate, so no threshold keeps it
+    records = [pair(f"e{score}", score) for score in (9, 8, 5, 4, 1)]
+    records += [paid("e9", 2, "pull_gated"), paid("e8", 4, "pull_gated")]
+    assert curve(records, {"m"}) == [(1, 2, (0, 0)), (2, 5, None)]  # nothing known of the rest
+    # Three added pages. Ungated pull judged two of them, one twice, for $3 on average.
+    records += [paid("e5", 1, "pull"), paid("e4", 2, "pull"), paid("e4", 3, "pull")]
+    assert curve(records, {"m"}) == [(1, 2, (0, 0)), (2, 5, (9, 9))]
+    # Another monitor adds a page. Its page of today costs $15, so the mean is $7 against $3.
+    records += [pair("e9", 9, "n"), pair("e2", 2, "n"), paid("e9", 15, "pull_gated", "n")]
+    assert curve(records, {"m", "n"}) == [(1, 2, (0, 0)), (2, 5, (12, 28))]
+    # A stricter threshold saves what the lost pages cost.
+    labels[:] = [wanted("e9", "a")]
+    assert curve(records, {"m", "n"}) == [(1, 1, (-4, -4))]
 
 
 def test_the_report_agrees_with_the_run_and_states_its_scope(run):
@@ -151,9 +172,8 @@ def test_the_report_agrees_with_the_run_and_states_its_scope(run):
     assert result.cost("pull_gated", price) == pytest.approx(result.cost("push", price))
     extra = result.cost("pull_gated", 2 * prices.search) - result.cost("pull_gated")
     assert extra == pytest.approx(ops["search"] * prices.search)
-    judged = {op: n for op, n in result.view.ops("push").items() if op.startswith("judge_")}
-    extra = result.cost("push", judging=3) - result.cost("push")
-    assert extra == pytest.approx(2 * cost_model.total_cost(judged, prices))
+    extra = result.cost("push", factor=10, judging=3) - result.cost("push", factor=10)
+    assert extra == pytest.approx(30)
     assert result.cost("push", factor=10) == pytest.approx(10 * result.cost("push"))
 
     text = report.markdown(result, result, "e1.png")
@@ -161,7 +181,9 @@ def test_the_report_agrees_with_the_run_and_states_its_scope(run):
         assert part in text, part
     assert all(limit in text for limit in report.LIMITS)
     assert columns(text, "Pooled recall") == ["1.00"] * 5
-    assert columns(text, "Cost at $0.50 per 1,000 searches ")[0] == f"${result.cost('push'):.3g}"
+    for name, price in (("$0.50", prices.search), ("$0.00006", prices.search_compute)):
+        costs = [f"${result.cost(path, price):.3g}" for path in ("push", "pull_gated", "pull")]
+        assert columns(text, f"Cost at {name} per 1,000 searches ")[:3] == costs
 
 
 def columns(text, name):
@@ -232,8 +254,11 @@ def test_the_chart_draws(run, tmp_path):
     assert (tmp_path / "e1.png").stat().st_size > 10_000
 
 
-def test_a_run_without_gated_pull_is_refused(tmp_path):
-    result = runner.replay([FILLER, END], [ACME], fixed_config(), ["push"])
+@pytest.mark.parametrize(
+    ("pages", "paths"), [([FILLER, END], ["push"]), ([FILLER], ["push", "pull_gated"])]
+)
+def test_a_run_without_gated_pull_or_without_a_time_span_is_refused(tmp_path, pages, paths):
+    result = runner.replay(pages, [ACME], fixed_config(), paths)
     rundir.save(result, fixed_config(), str(tmp_path), tmp_path / "run")
     with pytest.raises(ValueError, match="needs push and gated pull"):
         report.collect(rundir.load(tmp_path / "run"), PRICES)
@@ -251,3 +276,22 @@ def test_an_older_run_loads_unless_it_lacks_a_pipeline_setting(run):
     path.write_text(json.dumps(saved), encoding="utf-8")
     with pytest.raises(ValueError, match="top_k"):
         rundir.load(run.folder)
+    refused = CliRunner().invoke(app, ["invariants", str(run.folder)])
+    assert refused.exit_code == 2 and "top_k" in refused.output
+
+
+def test_the_report_command_uses_the_prices_of_today(run, tmp_path):
+    path = run.folder / "config.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["prices"]["search"] = 0.123
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    made = CliRunner().invoke(app, ["report", str(run.folder), "--out", str(tmp_path / "out")])
+    assert made.exit_code == 0, made.output
+    text = (tmp_path / "out" / "e1.md").read_text(encoding="utf-8")
+    assert "Cost at $0.50 per 1,000 searches" in text and "$123" not in text
+
+
+def test_prices_are_not_rounded_to_whole_dollars():
+    assert [report._dollars(x) for x in (1.5, 2, 1000, 0.5, 0.00006)] == [
+        *("$1.50", "$2", "$1,000", "$0.50", "$0.00006")
+    ]

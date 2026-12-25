@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from percolate import ids
 from percolate.config import Blind
 from percolate.eval.labels import Label, ResolvedLabel
-from percolate.judge.cache import ModelCalls
+from percolate.judge.cache import ModelCallError, ModelCalls
 from percolate.ledger import dump, read_lines
 from percolate.rundir import Run
 from percolate.types import ChangeEvent, Monitor, Record
@@ -126,7 +126,8 @@ def near_misses(runs: Sequence[Run], monitors: Collection[str]) -> dict[tuple[st
 
 
 def pairs(runs: Sequence[Run], monitors: Collection[str], controls: int, seed: int) -> list[Pair]:
-    """Every alerted page of these monitors and some near misses, in a mixed order."""
+    """Every alerted page of these monitors and some near misses. The order says nothing:
+    each page goes to the labeller alone."""
     alerted = {
         (a.monitor_id, event_id): a.story_id
         for run in runs
@@ -219,7 +220,7 @@ def label(
                 continue
             if sorted(n for g in groups for n in g) == list(range(1, len(event_ids) + 1)):
                 return {event_ids[n - 1]: event_ids[min(g) - 1] for g in groups for n in g}
-        raise ValueError(f"no usable grouping of {len(event_ids)} pages")
+        raise ModelCallError(f"no usable grouping of {len(event_ids)} pages")
 
     pool = ThreadPoolExecutor(concurrency)
     try:

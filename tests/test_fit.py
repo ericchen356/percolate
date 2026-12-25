@@ -102,6 +102,13 @@ def test_the_command_reads_only_dev_monitors(tmp_path):
     refused = CliRunner().invoke(app, ["calibrate", str(tmp_path / "strict")])
     assert refused.exit_code == 2 and "tau 0" in refused.output
 
+    cheap = config.model_copy(
+        update={"rerank": config.rerank.model_copy(update={"scorer": "similarity"})}
+    )
+    rundir.save(result, cheap, str(fixture), tmp_path / "cheap")
+    refused = CliRunner().invoke(app, ["calibrate", str(tmp_path / "cheap")])
+    assert refused.exit_code == 2 and "no cross-encoder scores" in refused.output
+
 
 def test_news_lost_at_the_judge_or_before_the_gate_stays_in_the_denominator(tmp_path):
     news = page("acme.example/news", 10, "Acme AI closes round", FUNDING, key="acme-1")
