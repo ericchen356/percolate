@@ -42,12 +42,7 @@ class Ranking:
 
 def pages(run: Run) -> list[Page]:
     """Every page that reached the gate on the push path."""
-    if run.config.rerank.tau > 0:
-        raise ValueError("needs a run made with rerank.tau 0, or the judge did not read all pages")
-    labels = blind.load(run.folder)
-    if labels is None:
-        raise ValueError(f"no blind labels in {run.folder}, run `percolate blind-label`")
-    news = {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted}
+    news = blind.news_for_choosing(run)
     return [
         Page(key, r.example, news.get(key), r.similarity, r.score)
         for r in run.records
@@ -62,7 +57,9 @@ def read(path: Path, base: Config, only: Sequence[str] | None) -> dict[str, Conf
     names = list(only or listed["rankers"])
     if unknown := sorted(set(names) - set(listed["rankers"])):
         raise ValueError(f"not in {path}: {', '.join(unknown)}")
-    rerank = {**base.rerank.model_dump(), "device": listed["device"]}
+    # How a model reads is part of its entry, never taken over from the run.
+    rerank = base.rerank.model_dump(exclude={"dtype", "prompt", "reads"})
+    rerank["device"] = listed["device"]
     return {
         name: base.model_copy(
             update={"rerank": Rerank.model_validate({**rerank, **listed["rankers"][name]})}

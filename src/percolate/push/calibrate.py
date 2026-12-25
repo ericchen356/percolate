@@ -26,10 +26,11 @@ class Calibration(Record):
     cut: float  # the raw score behind tau
     tau: float
     fitted_on: dict[str, int | float | str]  # run, pairs, positives, recall reached
+    monitors: tuple[str, ...] = ()  # that it was fitted on; empty in files from before the field
 
     @property
     def hash(self) -> str:
-        return ids.config_hash(self.model_dump(mode="json"))
+        return ids.config_hash(self.model_dump(mode="json", exclude={"monitors"}))
 
 
 def identity(config: Config) -> dict[str, str | float | None]:

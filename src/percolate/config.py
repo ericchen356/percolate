@@ -148,6 +148,7 @@ class Blind(Section):
 
 class Eval(Section):
     dev_fraction: float = Share
+    reference: Path
     bootstrap_samples: PositiveInt
     confidence: float = Share
     blind: Blind

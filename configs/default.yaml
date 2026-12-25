@@ -43,13 +43,13 @@ rerank:                      # the gate of push and gated pull
   model: Alibaba-NLP/gte-reranker-modernbert-base
   revision: f7481e6055501a30fb19d090657df9ec1f79ab2c
   device: cpu
-  dtype: float32             # float32 | bfloat16 (large models on a GPU)
+  dtype: float32             # not bfloat16: a score then moves by up to 0.19 with the batch it is in (D-033)
   prompt: null               # the task in words, for models that take an instruction
   reads: query_and_example   # two pairs, the better counts | request: query and examples as one text
   batch_size: 64
   calibration: configs/calibration/cross_encoder.json  # written by `percolate calibrate`
   recall_target: 0.95        # share of the news found without a gate that tau must keep (D-027, D-033)
-  tau: 0.019                 # from `percolate calibrate` on 250 news monitors; keeps 155 of 163 pieces of news
+  tau: 0.0237                # from `percolate calibrate` on 250 news monitors; keeps 155 of 163 pieces of news
 
 stories:
   window_hours: 48
@@ -92,6 +92,7 @@ generate:
 
 eval:
   dev_fraction: 0.4
+  reference: configs/reference_monitors.txt  # `percolate calibrate` and `rankers` refuse these
   bootstrap_samples: 1000
   confidence: 0.95
   blind:                     # labels the alerts of a run that has no ground truth
@@ -106,7 +107,7 @@ prices:                      # USD (D-007)
   search_sweep: [6.0e-8, 0.000001, 0.00001, 0.0001, 0.0005, 0.002, 0.007]
   pull_run_all_in: 0.002     # Exa Monitors list price per run, a reference line only
   embed_passage: 1.5e-7      # assumption: 1k passages/s on a $0.526/h GPU
-  ce_pair: 3.2e-7            # MiniLM at 1k pairs/s on the same GPU (assumed), and 2.1 times slower (measured)
+  ce_pair: 8.8e-7            # MiniLM at 1k pairs/s on the same GPU (assumed), and 5.9 times slower (113 against 662 pairs/s here)
   ann_per_million_vectors: 9.7e-7  # measured 70 ms per million, on a $0.05/h vCPU (D-026)
   judge_per_mtok:
     claude-haiku-5-5: {input: 0.10, output: 0.50}

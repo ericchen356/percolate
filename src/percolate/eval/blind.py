@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from percolate import ids
-from percolate.config import Blind
+from percolate.config import ROOT, Blind
 from percolate.eval.labels import Label, ResolvedLabel
 from percolate.judge.cache import ModelCallError, ModelCalls
 from percolate.ledger import dump, read_lines
@@ -265,3 +265,25 @@ def as_labels(labels: Sequence[BlindLabel]) -> list[ResolvedLabel]:
         for x in labels
         if x.alerted
     ]
+
+
+def news_for_choosing(run: Run) -> dict[tuple[str, str], str]:
+    """The piece of wanted news behind each alerted page, for work that chooses something.
+
+    Refuses the monitors of the recall reference, runs with pull, and labels of other alerts.
+    """
+    labels = load(run.folder)
+    if labels is None:
+        raise ValueError(f"no blind labels in {run.folder}, run `percolate blind-label`")
+    if run.config.rerank.tau > 0:
+        raise ValueError("needs a run made with rerank.tau 0, or the judge did not read all pages")
+    if list(run.summary["paths"]) != ["push"]:
+        raise ValueError("needs a run of push alone")
+    listed = (ROOT / run.config.eval.reference).read_text(encoding="utf-8").splitlines()
+    covered = {str(r.monitor_id) for r in run.records if r.type == "monitor_routed"}
+    if leaked := covered & set(listed):
+        raise ValueError(f"{len(leaked)} monitors of the recall reference are in {run.folder}")
+    alerted = {(a.monitor_id, e) for a in run.alerts for e in a.source_event_ids}
+    if missing := alerted - {(x.monitor_id, x.event_id) for x in labels}:
+        raise ValueError(f"{len(missing)} alerted pages have no label: run blind-label again")
+    return {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted and x.news}

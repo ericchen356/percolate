@@ -47,13 +47,14 @@ def collect(run: Run) -> Data:
     if config.rerank.tau > 0:
         raise ValueError("calibrate needs a run made with rerank.tau 0, or it misses pairs")
     view = View(run)
-    if (blind_labels := blind.load(run.folder)) is not None:
-        return _from_blind_labels(run, view, blind_labels)
+    labels = load_labels(view.fixture)
+    if labels is None:
+        return _from_blind_labels(run, view)
     if not {"push", "pull"} <= set(view.paths) or view.sampled:
         raise ValueError("calibrate needs a run of push and of ungated pull on all monitors")
     split = load_split(view.fixture, view.types, config.eval.dev_fraction, config.seed)
     dev = {m for m in view.compared if split[m] == "dev"}
-    labels = [x for x in load_labels(view.fixture) or [] if x.label.monitor_id in dev]
+    labels = [x for x in labels if x.label.monitor_id in dev]
     if not labels:
         raise ValueError(f"no labels for dev monitors in {view.fixture}")
 
@@ -79,14 +80,12 @@ def collect(run: Run) -> Data:
     return Data(rows, dev, push.recall.total, pull.recall.hits)
 
 
-def _from_blind_labels(run: Run, view: View, labels: Sequence[blind.BlindLabel]) -> Data:
+def _from_blind_labels(run: Run, view: View) -> Data:
     """A news run has no ground truth, so the blind labels of its alerts stand in. All its
-    monitors are for fitting: scripts/make_fit_slice.py keeps the recall reference out. News is
-    counted against what push found without a gate, so news below the similarity cut is not in
-    it. A later page about news already told is not labelled and counts as negative."""
-    if view.paths != ["push"]:  # a run with pull holds the recall reference
-        raise ValueError("fitting on blind labels needs a run of push alone")
-    news = {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted}
+    monitors are for fitting, and none may be in the recall reference. News is counted against
+    what push found without a gate, so news below the similarity cut is not in it. A later page
+    about news already told is not labelled and counts as negative."""
+    news = blind.news_for_choosing(run)
     if not news:
         raise ValueError(f"no wanted news in {run.folder}")
     rows = [
@@ -165,6 +164,7 @@ def fit(data: Data, run: Run, recall_target: float) -> Calibration:
             "news_kept": len(kept),
             "pairs_judged": len(passed),
         },
+        monitors=tuple(sorted(data.dev)),
     )
 
 

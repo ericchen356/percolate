@@ -17,7 +17,6 @@ from percolate.config import ROOT, Prices
 from percolate.eval import blind, compare, cost_model, metrics
 from percolate.push.calibrate import Calibration
 from percolate.rundir import Run
-from percolate.stream.replay import load_monitors
 
 NAMES = {"push": "Push", "pull_gated": "Gated pull", "pull": "Ungated pull"}
 NO_CE = "without the cross-encoder"
@@ -393,32 +392,27 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
 
 
 def _threshold(run: Run, view: compare.View) -> str:
-    """Where the threshold of this run comes from, if its calibration file is still here."""
+    """Where the threshold of this run comes from, as far as its calibration file tells."""
     used = {r.calibration for r in run.records if r.type == "run_started"}
     for path in sorted((ROOT / "configs/calibration").glob("*.json")):
         fitted = Calibration.model_validate_json(path.read_text(encoding="utf-8"))
-        if used == {fitted.hash}:
-            facts = fitted.fitted_on
-            source = ROOT / str(facts["fixture"]) / "monitors.jsonl"
-            fitting = {m.monitor_id for m in load_monitors(source)} if source.exists() else set()
-            if facts["fixture"] != run.summary["fixture"] and fitting & view.shared:
-                raise ValueError("the threshold was fitted on monitors that recall is scored on")
-            both = len(fitting & view.compared)
-            return (
-                f"The threshold was fitted on {facts['dev_monitors']} other monitors "
-                f"(`{facts['fixture']}`), where it keeps {facts['news_kept']} of {facts['news']} "
-                "pieces of news. No person has checked those labels either. It was not changed "
-                "after this run."
-                + (
-                    f" Cost, latency and alert counts cover {both} of those monitors as well. "
-                    "Recall and precision do not."
-                    if both
-                    else ""
-                )
-            )
+        if used != {fitted.hash} or not fitted.monitors:
+            continue
+        if leaked := view.shared & set(fitted.monitors):
+            raise ValueError(f"the threshold was fitted on {len(leaked)} monitors of the reference")
+        facts = fitted.fitted_on
+        text = (
+            f"The threshold was fitted on {len(fitted.monitors)} monitors (`{facts['fixture']}`), "
+            f"none of them among the {len(view.shared)} that recall is scored on. It keeps "
+            f"{facts['news_kept']} of the {facts['news']} pieces of news that were found there "
+            "without a gate. No person has checked those labels either."
+        )
+        if both := len(view.compared & set(fitted.monitors)):
+            text += f" Cost, latency and alert counts cover {both} of the fitting monitors as well."
+        return text
     return (
-        "The threshold comes from an earlier calibration file, which was fitted on other monitors "
-        "(git history of `configs/calibration`). It was not tuned on this run."
+        "The calibration file of this run is no longer in `configs/calibration`, so this page "
+        "cannot say which monitors the threshold was fitted on. See `docs/results/README.md`."
     )
 
 

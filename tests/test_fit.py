@@ -9,10 +9,11 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 
 from percolate import rundir, runner
 from percolate.cli import app
+from percolate.config import ROOT, load_config
 from percolate.eval import blind, fit
 from percolate.eval.fit import Data, Row
 from percolate.eval.labels import Label
-from percolate.push.calibrate import IsotonicCalibrator
+from percolate.push.calibrate import Calibration, IsotonicCalibrator
 
 
 def rows(*entries):
@@ -135,8 +136,26 @@ def test_a_news_run_is_fitted_on_its_blind_labels(tmp_path):
     assert data.dev == {m.monitor_id for m in monitors} and data.news == data.pull_found == 1
     assert {row.monitor_id for row in data.rows if row.positive} == {"acme-2"}
     assert [cut.kept for cut in fit.cuts(data.rows)] == [1]
-    with pytest.raises(ValueError, match="push alone"):  # it would hold the recall reference
+    with pytest.raises(ValueError, match="push alone"):
         fit.collect(saved(["push", "pull"], "both"))
+
+    run = saved(["push"], "again")
+    blind.save(blind.load(run.folder)[1:], run.folder)
+    with pytest.raises(ValueError, match="have no label"):
+        fit.collect(run)
+
+    reference = (ROOT / config.eval.reference).read_text(encoding="utf-8").splitlines()[1:]
+    assert len(reference) == 100
+    monitors[1] = QUAKE.model_copy(update={"monitor_id": reference[0]})
+    with pytest.raises(ValueError, match="1 monitors of the recall reference"):
+        fit.collect(saved(["push"], "leaked"))
+
+
+def test_the_committed_curves_were_not_fitted_on_the_reference():
+    listed = (ROOT / load_config().eval.reference).read_text(encoding="utf-8").splitlines()
+    for path in (ROOT / "configs/calibration").glob("*.json"):
+        fitted = Calibration.model_validate_json(path.read_text(encoding="utf-8"))
+        assert fitted.monitors and not set(fitted.monitors) & set(listed), path
 
 
 def test_news_lost_at_the_judge_or_before_the_gate_stays_in_the_denominator(tmp_path):

@@ -190,7 +190,7 @@ def test_the_report_agrees_with_the_run_and_states_its_scope(run):
     for part in ("Stand-ins:", "10.0% sample", "bootstrap intervals", "Break-even", "`run`"):
         assert part in text, part
     assert all(limit in text for limit in report.LIMITS)
-    assert "an earlier calibration file" in text  # this run used a fake one
+    assert "cannot say which monitors" in text  # this run used a fake calibrator
     assert columns(text, "Pooled recall") == ["1.00"] * 5
     for name, price in (("$0.50", prices.search), ("$0.00006", prices.search_compute)):
         costs = [f"${result.cost(path, price):.3g}" for path in ("push", "pull_gated", "pull")]
@@ -310,31 +310,30 @@ def test_prices_are_not_rounded_to_whole_dollars():
     ]
 
 
-def test_the_report_names_the_monitors_that_the_threshold_was_fitted_on(run, tmp_path, monkeypatch):
+def test_the_report_names_the_fitting_monitors_and_refuses_the_reference(
+    run, tmp_path, monkeypatch
+):
     folder = tmp_path / "configs/calibration"
     folder.mkdir(parents=True)
     config = load_config()
     fitted = calibrate.load(ROOT / config.rerank.calibration, config)
-    facts = {**fitted.fitted_on, "fixture": "fitting"}
-    fitted = fitted.model_copy(update={"fitted_on": facts})
-    (folder / "x.json").write_text(fitted.model_dump_json(), encoding="utf-8")
-    monkeypatch.setattr(report, "ROOT", tmp_path)
     [start, *_] = [r for r in run.records if r.type == "run_started"]
     run.records[:] = [start.model_copy(update={"calibration": fitted.hash})]
-    view = SimpleNamespace(shared={"acme-2"}, compared={"acme-2", ACME.monitor_id})
-    text = report._threshold(run, view)  # type: ignore[arg-type]
-    assert f"fitted on {facts['dev_monitors']} other monitors" in text and "as well" not in text
+    monkeypatch.setattr(report, "ROOT", tmp_path)
+    view = SimpleNamespace(shared={"shared"}, compared={"shared", "costed"})
 
-    def fitted_on(monitor):
-        (tmp_path / "fitting").mkdir(exist_ok=True)
-        path = tmp_path / "fitting/monitors.jsonl"
-        path.write_text(monitor.model_dump_json() + "\n", encoding="utf-8")
+    def text(*monitors):
+        file = fitted.model_copy(update={"monitors": monitors})
+        (folder / "x.json").write_text(file.model_dump_json(), encoding="utf-8")
+        return report._threshold(run, view)  # type: ignore[arg-type]
 
-    fitted_on(ACME)
-    assert "cover 1 of those monitors as well" in report._threshold(run, view)  # type: ignore[arg-type]
-    fitted_on(ACME.model_copy(update={"monitor_id": "acme-2"}))
-    with pytest.raises(ValueError, match="monitors that recall is scored on"):
-        report._threshold(run, view)  # type: ignore[arg-type]
+    assert "fitted on 1 monitors" in text("apart") and "as well" not in text("apart")
+    assert "cover 1 of the fitting monitors as well" in text("apart", "costed")
+    with pytest.raises(ValueError, match="1 monitors of the reference"):
+        text("apart", "shared")
+    assert "cannot say which monitors" in text()  # a file from before the IDs were kept
+    (folder / "x.json").unlink()
+    assert "cannot say which monitors" in report._threshold(run, view)  # type: ignore[arg-type]
 
 
 def test_a_pair_costs_what_it_cost_with_the_cross_encoder_of_the_run(run):
