@@ -159,7 +159,7 @@ Only the story clusterer still has no real implementation: every path uses the w
 - Config keys: `rerank`
 - Ledger events: none (the gate logs)
 - Tests: `test_rerank.py`, `test_fit.py`; `uv run pytest -m live tests/test_rerank.py` loads the real model
-- Traps: The model returns raw logits. An artifact in `configs/calibration/` is refused if model, revision, scorer or `min_score` differ from the config. The current one was fitted on `runs/news48_fit_gte` (`configs/fit_news.yaml`, tau 0) with its blind labels (D-033). Never fit on held-out monitors or on the 100 reference monitors: `scripts/make_fit_slice.py` leaves those out, and `report` refuses an overlap.
+- Traps: The model returns raw logits. An artifact in `configs/calibration/` is refused if model, revision, scorer, `prompt`, `reads` or `min_score` differ from the config. The current one was fitted on `runs/news48_fit_gte32` (`configs/fit_news.yaml`, tau 0) with its blind labels (D-033). Never fit on held-out monitors or on the 100 reference monitors: `calibrate` and `rankers` refuse those in `configs/reference_monitors.txt`, and `report` refuses a threshold that was fitted on a monitor it scores. Do not use `dtype: bfloat16` for a gate: its scores depend on the batch.
 - Status: real
 
 ## src/percolate/push/store.py
