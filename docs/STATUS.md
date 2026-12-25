@@ -3,7 +3,7 @@
 - **Milestone:** M2 Push path and E1. Plan with all results: `docs/plans/M2.md`. M0 and M1 are closed.
 - **Done:** pull fixes `79bc82c`; monitor index, cross-encoder, calibrator, stored results `5235122`; fit on dev monitors `6c5b8df`, `35e3f2c`; blind labels and report `154eace`, `a7fe9e3`; no limit of 50 monitors per change `4c042e4`; first result `2d63f67`, corrected `4368e7a`, `3fb5d33`. All on `main`. Pushed only up to `53daac4`.
 - **Result:** `docs/results/e1.md`. Push alerts in 1.5 s against 31 min and makes the same judge calls as gated pull ($3.69 for 1,900 monitors, 48 hours, 9.3% of the feed). Gated pull pays for 90,960 searches on top: $45 at the assumed $0.50 per 1,000, nothing at measured compute (D-032). The gate that both share keeps 9 of 16 pieces of news (labelled by a model, not checked by a person), so **the recall target of 95% is missed**.
-- **In progress:** nothing. Verifier, reviewer and eval-auditor report nothing blocking on `3fb5d33`. Only wording and one skipped-page case in the cost estimate changed after that.
+- **In progress:** nothing. Nothing blocking from the verifier on `4368e7a`, or from the reviewer and the eval-auditor on `3fb5d33`. After that only wording and one skipped-page case in the cost estimate changed (`28f2907`), covered by `check.sh`.
 - **Next:**
   1. A better ranker behind the similarity cut. Keeping 15 of the 16 with a lower threshold would make the judge an estimated 5 to 8 times dearer (plan, "The large run").
   2. A fitting set of generated monitors, apart from the 100 reference monitors.
