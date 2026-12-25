@@ -5,8 +5,11 @@ instruction: &instruction >-
   A user set up a standing request for a certain kind of news. Decide whether the page reports a
   recent event of the kind that the request asks for, not only the same topic.
 rankers:
-  minilm: {}
-  minilm-request: {reads: request}
+  minilm: &minilm            # the gate until 2026-12-24
+    model: cross-encoder/ms-marco-MiniLM-L-6-v2
+    revision: 233902d25c440f23af6f7d6e94d2946bac0bee0a
+    dtype: float32
+  minilm-request: {<<: *minilm, reads: request}
   ettin-400m: &ettin
     model: cross-encoder/ettin-reranker-400m-v1
     revision: 5dca36282a5d85f368d2544002513a29159b4c9e

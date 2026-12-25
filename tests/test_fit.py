@@ -9,7 +9,7 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 
 from percolate import rundir, runner
 from percolate.cli import app
-from percolate.eval import fit
+from percolate.eval import blind, fit
 from percolate.eval.fit import Data, Row
 from percolate.eval.labels import Label
 from percolate.push.calibrate import IsotonicCalibrator
@@ -108,6 +108,35 @@ def test_the_command_reads_only_dev_monitors(tmp_path):
     rundir.save(result, cheap, str(fixture), tmp_path / "cheap")
     refused = CliRunner().invoke(app, ["calibrate", str(tmp_path / "cheap")])
     assert refused.exit_code == 2 and "no cross-encoder scores" in refused.output
+
+
+def test_a_news_run_is_fitted_on_its_blind_labels(tmp_path):
+    news = page("acme.example/news", 10, "Acme AI closes round", FUNDING, key="acme-1")
+    monitors = [ACME, QUAKE, ACME.model_copy(update={"monitor_id": "acme-2"})]
+    config = fixed_config(rerank={"tau": 0}, match={"min_score": -1.0})
+
+    def saved(paths, name):
+        rundir.save(
+            runner.replay([FILLER, news, END], monitors, config, paths),
+            *(config, str(tmp_path), tmp_path / name),
+        )
+        run = rundir.load(tmp_path / name)
+        chosen = blind.pairs([run], {m.monitor_id for m in monitors}, 0, seed=1)
+        labels = [
+            blind.BlindLabel(
+                **p._asdict(), wanted=p.monitor_id == "acme-2", reason="", news=p.event_id
+            )
+            for p in chosen
+        ]
+        blind.save(labels, run.folder)
+        return run
+
+    data = fit.collect(saved(["push"], "run"))
+    assert data.dev == {m.monitor_id for m in monitors} and data.news == data.pull_found == 1
+    assert {row.monitor_id for row in data.rows if row.positive} == {"acme-2"}
+    assert [cut.kept for cut in fit.cuts(data.rows)] == [1]
+    with pytest.raises(ValueError, match="push alone"):  # it would hold the recall reference
+        fit.collect(saved(["push", "pull"], "both"))
 
 
 def test_news_lost_at_the_judge_or_before_the_gate_stays_in_the_denominator(tmp_path):

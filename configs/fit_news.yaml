@@ -8,6 +8,7 @@ embed:
   device: cuda
 rerank:
   device: cuda
+  dtype: bfloat16
   tau: 0
 match:
   top_k: 2000

@@ -349,6 +349,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "",
     ]
     lines += _target(result)
+    lines += _typical(result)
     if result.versus:
         lines += ["Recall of push minus the other path, paired by monitor:", ""]
         lines += [
@@ -400,6 +401,21 @@ def _target(result: Result) -> list[str]:
     return [
         f"The design asks push for {target:.0%} of ungated pull's recall (context doc §16.4). It "
         f"reaches {share:.0%}. {verdict}",
+        "",
+    ]
+
+
+def _typical(result: Result) -> list[str]:
+    """Whether the monitors that recall rests on see as much news as the others."""
+    view = result.view
+    if view.shared == view.compared or not view.shared:
+        return []
+    size = len(view.shared)
+    average = len(view.alerts("push", view.compared)) / len(view.compared) * size
+    return [
+        f"Push sent {result.paths['push'].alerts} alerts for these {size} monitors. The average "
+        f"over all {len(view.compared):,} is {average:.0f} per {size} monitors, so read recall "
+        "with this difference in mind. A few busy monitors get much of the news.",
         "",
     ]
 

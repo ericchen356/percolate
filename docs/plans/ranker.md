@@ -33,3 +33,28 @@ Added after slice 1 and before any ranker was scored, because two football monit
 | 2 | Compare rankers on the stored verdicts | Today's model reproduces its scores from the ledger | none |
 | 3 | Fit the chosen one, set the config | `check.sh`; the artifact's tau equals the config's | none |
 | 4 | One look at the reference monitors, update the result | Invariants, verifier, reviewer, eval-auditor | up to $4 |
+
+## Slice 2: the comparison
+
+`percolate rankers runs/news48_fit`: 17,061 pages, 163 pieces of news. Pages that must pass to keep 95% of the news:
+
+| Ranker | Every piece of news alike | Every monitor alike | Pairs per second, RTX 3060 |
+|---|---|---|---|
+| **gte-reranker-modernbert-base** | **3,309** | 4,419 | 307 |
+| Qwen3-Reranker-0.6B, with an instruction | 4,374 | **4,374** | 59 |
+| bge-reranker-v2-m3 | 5,558 | 5,501 | 221 |
+| mxbai-rerank-base-v2 | 5,679 | 6,337 | 99 |
+| ettin-reranker-400m | 6,388 | 6,092 | 134 |
+| ms-marco-MiniLM-L-6-v2 (the gate so far) | 6,659 | 5,571 | 651 |
+| E5 similarity alone | 12,842 | 11,266 | |
+
+- Reading query and all examples as one text was worse for the best three and is not used.
+- gte and Qwen3 are level: Qwen3 needs 0.75 to 1.84 times the pages of gte by news, and 0.51 to 1.56 times by monitor (95% intervals). By rule 3 the faster model is taken. Against today's model, gte needs 0.50 [0.34, 0.81] of the pages by news and 0.79 [0.46, 1.29] by monitor, so the second gain alone could be chance.
+- Twelve variants were compared on one set, which flatters the winner a little. The reference monitors are the test of that.
+
+## Slice 3: the threshold
+
+- tau 0.019 keeps 155 of 163 pieces of news and passes 3,309 of 17,061 pages. With each monitor left out of the fit in turn: 154 pieces, 3,333 pages.
+- From recorded calls on these 250 monitors: the judge costs $1.81, against $0.65 with the old gate (76 pieces of news) and $4.63 without a gate.
+- The similarity gate, fitted the same way, passes 14,195 pages. It hardly filters.
+- News that the similarity cut of 0.80 loses is not in these counts.

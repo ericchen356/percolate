@@ -3,4 +3,4 @@
 rerank:
   scorer: similarity
   calibration: configs/calibration/similarity.json
-  tau: 0.2436
+  tau: 0.0055

@@ -76,7 +76,7 @@ def test_a_request_is_read_as_one_text():
 
 def test_the_listed_rankers_are_valid():
     listed = rankers.read(ROOT / "configs/rankers.yaml", load_config(), None)
-    assert next(iter(listed.values())).rerank.model == load_config().rerank.model
+    assert load_config().rerank.model in {c.rerank.model for c in listed.values()}
     assert all(len(c.rerank.revision) == 40 for c in listed.values())
     with pytest.raises(ValueError, match="nothing"):
         rankers.read(ROOT / "configs/rankers.yaml", load_config(), ["nothing"])

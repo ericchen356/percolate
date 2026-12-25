@@ -6,12 +6,12 @@ below that cut.
 """
 
 import math
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from typing import NamedTuple
 
 import numpy as np
 
-from percolate.eval import metrics
+from percolate.eval import blind, metrics
 from percolate.eval.compare import View
 from percolate.eval.labels import load_labels
 from percolate.eval.split import load_split
@@ -47,6 +47,8 @@ def collect(run: Run) -> Data:
     if config.rerank.tau > 0:
         raise ValueError("calibrate needs a run made with rerank.tau 0, or it misses pairs")
     view = View(run)
+    if (blind_labels := blind.load(run.folder)) is not None:
+        return _from_blind_labels(run, view, blind_labels)
     if not {"push", "pull"} <= set(view.paths) or view.sampled:
         raise ValueError("calibrate needs a run of push and of ungated pull on all monitors")
     split = load_split(view.fixture, view.types, config.eval.dev_fraction, config.seed)
@@ -69,18 +71,39 @@ def collect(run: Run) -> Data:
         for x in labels
         if x.label.label == "positive"
     }
-    similarity = config.rerank.scorer == "similarity"
-    rows = []
-    for r in run.records:
-        if r.type == "candidate_scored" and r.path == "push" and r.monitor_id in dev:
-            unit = units.get((str(r.monitor_id), str(r.event_id)))
-            value = r.similarity if similarity else r.score
-            rows.append(
-                Row(
-                    str(r.monitor_id), value, unit is not None, unit if unit in push.found else None
-                )
-            )
+    rows = [
+        Row(monitor, value, unit is not None, unit if unit in push.found else None)
+        for monitor, event, value in _scored(run, dev)
+        for unit in [units.get((monitor, event))]
+    ]
     return Data(rows, dev, push.recall.total, pull.recall.hits)
+
+
+def _from_blind_labels(run: Run, view: View, labels: Sequence[blind.BlindLabel]) -> Data:
+    """A news run has no ground truth, so the blind labels of its alerts stand in. All its
+    monitors are for fitting: scripts/make_fit_slice.py keeps the recall reference out. News is
+    counted against what push found without a gate, so news below the similarity cut is not in
+    it. A later page about news already told is not labelled and counts as negative."""
+    if view.paths != ["push"]:  # a run with pull holds the recall reference
+        raise ValueError("fitting on blind labels needs a run of push alone")
+    news = {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted}
+    if not news:
+        raise ValueError(f"no wanted news in {run.folder}")
+    rows = [
+        Row(monitor, value, name is not None, None if name is None else (monitor, name, 0))
+        for monitor, event, value in _scored(run, view.compared)
+        for name in [news.get((monitor, event))]
+    ]
+    found = len(_units(rows, view.compared))
+    return Data(rows, view.compared, found, found)
+
+
+def _scored(run: Run, monitors: Collection[str]) -> Iterator[tuple[str, str, float]]:
+    """Monitor, event and raw score of every pair that push brought to the gate."""
+    similarity = run.config.rerank.scorer == "similarity"
+    for r in run.records:
+        if r.type == "candidate_scored" and r.path == "push" and r.monitor_id in monitors:
+            yield str(r.monitor_id), str(r.event_id), r.similarity if similarity else r.score
 
 
 def cuts(rows: Sequence[Row]) -> list[Cut]:
@@ -90,10 +113,12 @@ def cuts(rows: Sequence[Row]) -> list[Cut]:
         if row.unit is not None:
             best[row.unit] = max(best.get(row.unit, -math.inf), row.score)
     levels = sorted(set(best.values()), reverse=True)
-    return [
-        Cut(x, sum(b >= x for b in best.values()), sum(row.score >= x for row in rows))
-        for x in levels
-    ]
+    kept, judged = (np.sort(x) for x in ([*best.values()], [row.score for row in rows]))
+
+    def at_least(ordered: np.ndarray, level: float) -> int:
+        return int(len(ordered) - np.searchsorted(ordered, level))
+
+    return [Cut(x, at_least(kept, x), at_least(judged, x)) for x in levels]
 
 
 def choose(rows: Sequence[Row], wanted: int) -> Cut:
@@ -171,7 +196,7 @@ def report(data: Data, fitted: Calibration, recall_target: float) -> str:
         f"scorer {fitted.scorer} ({fitted.model}), min_score {fitted.min_score:g}",
         f"{facts['dev_monitors']} dev monitors: {facts['pairs']} pairs above min_score, "
         f"{facts['positive_pairs']} of them positive; {data.news} pieces of news, "
-        f"{data.pull_found} found by ungated pull",
+        f"{data.pull_found} found without a gate",
         "",
         "  score cut   news kept   pairs judged",
     ]

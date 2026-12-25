@@ -5,7 +5,8 @@ paths:
 embed:
   device: cuda               # prices assume a GPU too; needs a CUDA build of torch
 rerank:
-  device: cuda               # about 300,000 pairs: 5 minutes, against 2 hours on the CPU
+  device: cuda               # about 300,000 pairs: 16 minutes
+  dtype: bfloat16
 
 match:
   top_k: 2000                # no stop: gated pull has none, and must not pay for more pairs

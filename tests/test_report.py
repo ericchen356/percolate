@@ -220,6 +220,8 @@ def test_paths_with_different_recall_and_a_sampled_reference(tmp_path):
     with pytest.raises(AssertionError, match="only a sample"):
         found.cost("pull")
     assert "Ungated pull ran for 2 of them" in text
+    sent = len([a for a in run.alerts if a.path == "push"])
+    assert f"The average over all 3 is {sent / 3 * 2:.0f} per 2 monitors" in text
 
 
 def test_the_control_text_gives_the_size_and_the_upper_bound(run):
