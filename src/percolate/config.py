@@ -135,7 +135,7 @@ class Generate(Section):
 
 
 class Blind(Section):
-    controls: PositiveInt
+    controls: PositiveInt = 100  # runs saved before this setting existed lack it
     model: str
     effort: Effort
     max_tokens: PositiveInt

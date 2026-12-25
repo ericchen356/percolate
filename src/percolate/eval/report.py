@@ -48,7 +48,8 @@ LIMITS = (
     "Prices of search, embedding, lookup and cross-encoder are assumptions (D-007, D-026). Only "
     "the judge's token prices are list prices.",
     "Ungated pull's latency covers only its sample of the monitors, the others cover all.",
-    "Latency is service time without queueing. The delay between publication and crawl is not "
+    "Latency is service time without queueing, with the embedder and the cross-encoder on one "
+    "consumer GPU and nothing else running. The delay between publication and crawl is not "
     "known for these pages and is not included.",
 )
 
