@@ -1,0 +1,16 @@
+# Overlay for the news run that the gate is fitted on: push alone, on the monitors drawn by
+# scripts/make_fit_slice.py, and every pair above match.min_score is judged.
+paths:
+  fixtures: data/raw
+components:
+  calibrator: fake
+embed:
+  device: cuda
+rerank:
+  device: cuda
+  tau: 0
+match:
+  top_k: 2000
+judge:
+  concurrency: 128
+  max_spend_usd: 7.5         # part of the $40 ceiling (docs/plans/ranker.md)

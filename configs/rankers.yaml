@@ -1,0 +1,35 @@
+# Rankers for `percolate rankers`. Each entry replaces values of `rerank`. All are Apache-2.0 and
+# load without remote code (Hugging Face pages, read 2026-12-24).
+device: cuda
+instruction: &instruction >-
+  A user set up a standing request for a certain kind of news. Decide whether the page reports a
+  recent event of the kind that the request asks for, not only the same topic.
+rankers:
+  minilm: {}
+  minilm-request: {reads: request}
+  ettin-400m: &ettin
+    model: cross-encoder/ettin-reranker-400m-v1
+    revision: 5dca36282a5d85f368d2544002513a29159b4c9e
+    dtype: bfloat16
+  ettin-400m-request: {<<: *ettin, reads: request}
+  gte-modernbert: &gte
+    model: Alibaba-NLP/gte-reranker-modernbert-base
+    revision: f7481e6055501a30fb19d090657df9ec1f79ab2c
+    dtype: bfloat16
+  gte-modernbert-request: {<<: *gte, reads: request}
+  bge-m3: &bge
+    model: BAAI/bge-reranker-v2-m3
+    revision: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
+    dtype: bfloat16
+  bge-m3-request: {<<: *bge, reads: request}
+  mxbai-base: &mxbai
+    model: mixedbread-ai/mxbai-rerank-base-v2
+    revision: 3ea9d4dffa7d12a4f366be8e275c349de9fc9865
+    dtype: bfloat16
+  mxbai-base-request: {<<: *mxbai, reads: request}
+  qwen3-0.6b: &qwen
+    model: Qwen/Qwen3-Reranker-0.6B
+    revision: e61197ed45024b0ed8a2d74b80b4d909f1255473
+    dtype: bfloat16
+    prompt: *instruction
+  qwen3-0.6b-request: {<<: *qwen, reads: request}

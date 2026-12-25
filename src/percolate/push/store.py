@@ -104,6 +104,8 @@ class StoredReranker:
         self._made_by = {
             "stage": "rerank",
             **config.model_dump(include={"model", "revision", "device"}),
+            # Only when set, so that scores stored before these settings existed stay valid.
+            **config.model_dump(include={"dtype", "prompt"}, exclude_defaults=True),
         }
 
     def score(self, pairs: Sequence[tuple[str, str]], lap: Lap | None = None) -> list[float]:

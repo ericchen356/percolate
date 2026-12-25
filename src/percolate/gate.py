@@ -7,7 +7,16 @@ from typing import NamedTuple
 from percolate import ledger
 from percolate.config import Rerank
 from percolate.stream.ingest import IngestedEvent
-from percolate.types import Calibrator, Ledger, Monitor, PathName, Reranker, Stopwatch, Vectors
+from percolate.types import (
+    Calibrator,
+    ChangeEvent,
+    Ledger,
+    Monitor,
+    PathName,
+    Reranker,
+    Stopwatch,
+    Vectors,
+)
 
 
 class Pair(NamedTuple):
@@ -34,7 +43,8 @@ def match(passages: Vectors, monitor: Vectors) -> Match:
 
 class RelevanceGate:
     """The cross-encoder reads the page against the query and against the nearest example, and
-    the higher score counts (D-027). The scorer `similarity` uses the embeddings alone."""
+    the higher score counts (D-027), or against the whole request at once (`rerank.reads`). The
+    scorer `similarity` uses the embeddings alone."""
 
     def __init__(
         self,
@@ -60,7 +70,10 @@ class RelevanceGate:
             matches = [match(pair.item.vectors, pair.vectors) for pair in pairs]
             read: list[list[float]] = [[] for _ in pairs]
             if self._config.scorer == "cross_encoder":
-                texts = [_texts(pair, found) for pair, found in zip(pairs, matches, strict=True)]
+                texts = [
+                    pair_texts(pair.monitor, pair.item.event, found.example, self._config.reads)
+                    for pair, found in zip(pairs, matches, strict=True)
+                ]
                 flat = iter(self._reranker.score([t for each in texts for t in each], lap))
                 read = [[next(flat) for _ in each] for each in texts]
             raw = [max(r) if r else m.similarity for r, m in zip(read, matches, strict=True)]
@@ -94,9 +107,14 @@ class RelevanceGate:
         return results, lap.seconds
 
 
-def _texts(pair: Pair, found: Match) -> list[tuple[str, str]]:
-    page = f"{pair.item.event.title}\n{pair.item.event.new_text}"
-    texts = [(pair.monitor.query, page)]
-    if found.example is not None:
-        texts.append((pair.monitor.examples[found.example], page))
+def pair_texts(
+    monitor: Monitor, event: ChangeEvent, example: int | None, reads: str
+) -> list[tuple[str, str]]:
+    """What the cross-encoder reads for one page and one monitor."""
+    page = f"{event.title}\n{event.new_text}"
+    if reads == "request":
+        return [("\n".join([monitor.query, *(f"- {x}" for x in monitor.examples)]), page)]
+    texts = [(monitor.query, page)]
+    if example is not None:
+        texts.append((monitor.examples[example], page))
     return texts

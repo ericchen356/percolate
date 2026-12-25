@@ -43,6 +43,9 @@ rerank:                      # the gate of push and gated pull
   model: cross-encoder/ms-marco-MiniLM-L-6-v2
   revision: 233902d25c440f23af6f7d6e94d2946bac0bee0a
   device: cpu
+  dtype: float32             # float32 | bfloat16 (large models on a GPU)
+  prompt: null               # the task in words, for models that take an instruction
+  reads: query_and_example   # two pairs, the better counts | request: query and examples as one text
   batch_size: 64
   calibration: configs/calibration/cross_encoder.json  # written by `percolate calibrate`
   recall_target: 0.95        # share of ungated pull's dev recall that tau must keep (D-027)

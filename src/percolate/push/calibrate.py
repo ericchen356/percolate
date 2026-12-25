@@ -18,6 +18,8 @@ class Calibration(Record):
     scorer: str
     model: str  # the cross-encoder, or the embedder for the scorer `similarity`
     revision: str
+    prompt: str | None = None  # curves fitted before these two settings existed used the defaults
+    reads: str = "query_and_example"
     min_score: float  # the curve only saw pairs above this similarity
     scores: tuple[float, ...]  # increasing
     probabilities: tuple[float, ...]
@@ -30,11 +32,14 @@ class Calibration(Record):
         return ids.config_hash(self.model_dump(mode="json"))
 
 
-def identity(config: Config) -> dict[str, str | float]:
+def identity(config: Config) -> dict[str, str | float | None]:
     """What a curve depends on. It is valid only for scores made the same way."""
-    source = config.rerank if config.rerank.scorer == "cross_encoder" else config.embed
+    crossed = config.rerank.scorer == "cross_encoder"
+    source = config.rerank if crossed else config.embed
+    how = {"prompt": config.rerank.prompt, "reads": config.rerank.reads} if crossed else {}
     return {
         "scorer": config.rerank.scorer,
+        **how,
         "model": source.model,
         "revision": source.revision,
         "min_score": config.match.min_score,

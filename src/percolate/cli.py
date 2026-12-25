@@ -22,6 +22,7 @@ from percolate.eval import compare as comparing
 from percolate.eval import fit as fitting
 from percolate.eval import judge_check as checking
 from percolate.eval import label_sheet as sheets
+from percolate.eval import rankers as ranking
 from percolate.eval import report as reporting
 from percolate.eval.labels import load_labels
 from percolate.eval.split import freeze_split as freezing
@@ -211,6 +212,40 @@ def calibrate(
         text = fitted.model_dump_json(indent=2) + "\n"
         path.write_text(text, encoding="utf-8", newline="\n")
         typer.echo(f"-> {path.relative_to(ROOT)}. Now set rerank.tau to {fitted.tau}.")
+
+
+@app.command()
+def rankers(
+    run: Annotated[Path, typer.Argument(help="A blind-labelled run made with rerank.tau 0.")],
+    candidates: Annotated[Path, typer.Option(help="YAML with the rankers to compare.")] = Path(
+        "configs/rankers.yaml"
+    ),
+    only: Annotated[
+        list[str] | None, typer.Option(help="Only these rankers, the first as the base.")
+    ] = None,
+) -> None:
+    """Compare rankers for the gate: how many pages each must pass to keep the wanted news."""
+    loaded = _load(run)
+    try:
+        found = ranking.pages(loaded)
+        listed = ranking.read(ROOT / candidates, loaded.config, only)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+    folder = _fixture(Path(loaded.summary["fixture"]))
+    monitors = {m.monitor_id: m for m in load_monitors(folder / "monitors.jsonl")}
+    _, items = runner.judge_and_events(load_pages(folder / "pages.jsonl"), loaded.config)
+    events = {event_id: item.event for event_id, item in items.items()}
+    done = [ranking.Ranking("e5 similarity", [page.similarity for page in found], 0, 0.0)]
+    for name, config in listed.items():
+        watch = runner.build_stopwatch(config)
+        reranker = runner.build_reranker(config, watch)
+        reads = config.rerank.reads
+        done.insert(
+            len(done) - 1, ranking.rank(name, found, monitors, events, reranker, reads, watch)
+        )
+        typer.echo(f"{name}: {done[-2].seconds:.0f} s", err=True)
+    typer.echo(ranking.report(loaded, found, done))
 
 
 @app.command()

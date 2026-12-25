@@ -79,6 +79,10 @@ class Rerank(Section):
     model: str
     revision: str
     device: str
+    # Runs made before these three settings existed worked as their defaults say.
+    dtype: Literal["float32", "bfloat16"] = "float32"
+    prompt: str | None = None
+    reads: Literal["query_and_example", "request"] = "query_and_example"
     batch_size: PositiveInt
     calibration: Path
     recall_target: float = Share

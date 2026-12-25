@@ -25,8 +25,9 @@ class CrossEncoderReranker:
         if self._model is None:
             self.load()
         assert self._model is not None
+        prompt = {"prompt": self._config.prompt} if self._config.prompt else {}
         scores = self._model.predict(
-            list(pairs), batch_size=self._config.batch_size, show_progress_bar=False
+            list(pairs), batch_size=self._config.batch_size, show_progress_bar=False, **prompt
         )
         return [float(score) for score in scores]
 
@@ -34,11 +35,11 @@ class CrossEncoderReranker:
         """Load the model now, so that the first measured call does not include it."""
         config = self._config
         offline = is_cached(config.model, config.revision)
-        self._model = _load(config.model, config.revision, config.device, offline)
+        self._model = _load(config.model, config.revision, config.device, config.dtype, offline)
 
 
 @lru_cache(maxsize=1)
-def _load(name: str, revision: str, device: str, offline: bool) -> Model:
+def _load(name: str, revision: str, device: str, dtype: str, offline: bool) -> Model:
     import torch
     from sentence_transformers import CrossEncoder
     from transformers.utils import logging
@@ -49,5 +50,6 @@ def _load(name: str, revision: str, device: str, offline: bool) -> Model:
         revision=revision,
         device=device,
         local_files_only=offline,
+        model_kwargs={"dtype": dtype},
         activation_fn=torch.nn.Identity(),  # some models would return a sigmoid by default
     )

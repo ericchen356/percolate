@@ -144,6 +144,12 @@ def _embedder(config: Config) -> Embedder:
     return embedder
 
 
+def build_reranker(config: Config, stopwatch: Stopwatch) -> Reranker:
+    """The cross-encoder alone, with its stored scores."""
+    store = ResultStore(ROOT / config.paths.cache / "models.sqlite", stopwatch)
+    return StoredReranker(_reranker(config), config.rerank, store)
+
+
 def _reranker(config: Config) -> Reranker:
     reranker = CrossEncoderReranker(config.rerank)
     if config.rerank.scorer == "cross_encoder":
@@ -413,7 +419,7 @@ def _steps(
     vectors: dict[str, Vectors] = {}
     active = {m.monitor_id for m in monitors}
     if path == "pull" and config.pull.ungated_sample is not None:
-        active = _sample(monitors, config.pull.ungated_sample, config.seed)
+        active = recall_reference(monitors, config.pull.ungated_sample, config.seed)
     for monitor in monitors:
         if monitor.monitor_id not in active:
             log.write(_routed(path, start, monitor, "not_sampled"))
@@ -492,7 +498,7 @@ def _routed(
     )
 
 
-def _sample(monitors: Sequence[Monitor], size: int, seed: int) -> set[str]:
+def recall_reference(monitors: Sequence[Monitor], size: int, seed: int) -> set[str]:
     """Push-type monitors for ungated pull (D-029). The same ones for the same seed."""
     push = [m.monitor_id for m in monitors if m.mtype == "push"]
     push.sort(key=lambda m: (ids.stable_bucket(m, 2**32, f"sample-{seed}"), m))
