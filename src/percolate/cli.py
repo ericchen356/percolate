@@ -371,9 +371,10 @@ def report(
     """Write the E1 table and chart."""
     folder = out or run
     folder.mkdir(parents=True, exist_ok=True)
+    prices = load_config().prices  # prices are applied after the run
     try:
-        result = reporting.collect(_load(run))
-        other = reporting.collect(_load(ablation)) if ablation else None
+        result = reporting.collect(_load(run), prices)
+        other = reporting.collect(_load(ablation), prices) if ablation else None
         text = reporting.markdown(result, other, "e1.png")
     except ValueError as error:
         typer.echo(str(error), err=True)

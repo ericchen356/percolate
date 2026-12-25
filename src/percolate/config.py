@@ -3,6 +3,7 @@
 Only the main session edits this file (docs/AGENT_WORKFLOW.md §4).
 """
 
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -135,7 +136,7 @@ class Generate(Section):
 
 
 class Blind(Section):
-    controls: PositiveInt = 100  # runs saved before this setting existed lack it
+    controls: PositiveInt
     model: str
     effort: Effort
     max_tokens: PositiveInt
@@ -155,6 +156,7 @@ class TokenPrice(Section):
 
 class Prices(Section):
     search: PositiveFloat
+    search_compute: PositiveFloat
     search_sweep: tuple[PositiveFloat, ...]
     pull_run_all_in: PositiveFloat
     embed_passage: PositiveFloat
@@ -199,6 +201,15 @@ def _merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
         nested = isinstance(value, dict) and isinstance(merged.get(key), dict)
         merged[key] = _merge(merged[key], value) if nested else value
     return merged
+
+
+def load_saved(text: str) -> Config:
+    """The config of a saved run. What is applied after a run (scoring, prices) may have gained
+    settings since then, and those come from the defaults. A missing pipeline setting is an
+    error, because the run was made without it."""
+    today = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+    later = {name: today[name] for name in ("eval", "prices")}
+    return Config.model_validate(_merge(later, json.loads(text)))
 
 
 def load_config(

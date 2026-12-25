@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from percolate import ledger
-from percolate.config import Config
+from percolate.config import Config, load_saved
 from percolate.runner import RunResult
 from percolate.types import Alert
 
@@ -45,5 +45,5 @@ def load(path: Path) -> Run:
         ],
         records=ledger.load(path / "ledger.jsonl"),
         summary=json.loads((path / "summary.json").read_text(encoding="utf-8")),
-        config=Config.model_validate_json((path / "config.json").read_text(encoding="utf-8")),
+        config=load_saved((path / "config.json").read_text(encoding="utf-8")),
     )

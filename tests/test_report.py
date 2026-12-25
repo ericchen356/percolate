@@ -9,11 +9,12 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 
 from percolate import rundir, runner
 from percolate.config import load_config
-from percolate.eval import blind, metrics, report
+from percolate.eval import blind, cost_model, metrics, report
 from percolate.judge.cache import Call
 from percolate.types import ModelUsage
 
 CONFIG = load_config().eval.blind
+PRICES = load_config().prices
 
 
 @pytest.fixture
@@ -141,15 +142,18 @@ def test_the_gate_curve_counts_the_pages_judged_for_each_story_kept(run):
 
 def test_the_report_agrees_with_the_run_and_states_its_scope(run):
     blind.save(labelled(run), run.folder)
-    result = report.collect(run)
+    result = report.collect(run, PRICES)
     assert result.scale == pytest.approx(10)
     ops = result.view.ops("pull_gated")
-    prices = run.config.prices
+    prices = PRICES
     price = result.break_even("pull_gated")
     assert price is not None
     assert result.cost("pull_gated", price) == pytest.approx(result.cost("push", price))
     extra = result.cost("pull_gated", 2 * prices.search) - result.cost("pull_gated")
     assert extra == pytest.approx(ops["search"] * prices.search)
+    judged = {op: n for op, n in result.view.ops("push").items() if op.startswith("judge_")}
+    extra = result.cost("push", judging=3) - result.cost("push")
+    assert extra == pytest.approx(2 * cost_model.total_cost(judged, prices))
     assert result.cost("push", factor=10) == pytest.approx(10 * result.cost("push"))
 
     text = report.markdown(result, result, "e1.png")
@@ -157,7 +161,7 @@ def test_the_report_agrees_with_the_run_and_states_its_scope(run):
         assert part in text, part
     assert all(limit in text for limit in report.LIMITS)
     assert columns(text, "Pooled recall") == ["1.00"] * 5
-    assert columns(text, "Cost, sampled news")[0] == f"${result.cost('push'):.3g}"
+    assert columns(text, "Cost at $0.50 per 1,000 searches ")[0] == f"${result.cost('push'):.3g}"
 
 
 def columns(text, name):
@@ -175,13 +179,14 @@ def test_paths_with_different_recall_and_a_sampled_reference(tmp_path):
     [shared, *_] = [a.monitor_id for a in run.alerts if a.path == "pull"]
     run.alerts[:] = [a for a in run.alerts if (a.path, a.monitor_id) != ("push", shared)]
     blind.save(labelled(run), run.folder)
-    found = report.collect(run)
+    found = report.collect(run, PRICES)
     text = report.markdown(found, None, "e1.png")
     recall = dict(zip(("push", "pull_gated", "pull"), columns(text, "Pooled recall"), strict=True))
     total = found.wanted
     assert recall == {"push": f"{1 - 1 / total:.2f}", "pull_gated": "1.00", "pull": "1.00"}
+    assert "**The target is missed.**" in text
     assert f"- against ungated pull: {-1 / total:+.2f}" in text
-    assert columns(text, "Cost, sampled news")[2] == "sample"
+    assert columns(text, "Cost at $0.50 per 1,000 searches ")[2] == "sample"
     with pytest.raises(AssertionError, match="only a sample"):
         found.cost("pull")
     assert "Ungated pull ran for 2 of them" in text
@@ -194,7 +199,7 @@ def test_the_control_text_gives_the_size_and_the_upper_bound(run):
         for i in range(50)
     ]
     blind.save(labels, run.folder)
-    text = report.markdown(replace(report.collect(run), near_misses=2000), None, "e1.png")
+    text = report.markdown(replace(report.collect(run, PRICES), near_misses=2000), None, "e1.png")
     assert "turned down 2,000 pages" in text and "wanted 1." in text
     assert "below 9.1%, which is up to 183 pages" in text
 
@@ -206,7 +211,7 @@ def test_the_upper_bound_by_hand():
 
 def test_an_ablation_with_other_labels_is_refused(run):
     blind.save(labelled(run), run.folder)
-    result = report.collect(run)
+    result = report.collect(run, PRICES)
     with pytest.raises(ValueError, match="labelled apart"):
         report.markdown(result, replace(result, labels=result.labels[1:]), "e1.png")
 
@@ -214,14 +219,35 @@ def test_an_ablation_with_other_labels_is_refused(run):
 def test_alerts_without_a_label_stop_the_report(run):
     blind.save(labelled(run)[:1], run.folder)
     with pytest.raises(ValueError, match="have no label"):
-        report.collect(run)
+        report.collect(run, PRICES)
 
 
 def test_without_labels_the_report_says_so(run):
-    assert "no labels" in report.markdown(report.collect(run), None, "e1.png")
+    assert "no labels" in report.markdown(report.collect(run, PRICES), None, "e1.png")
 
 
 def test_the_chart_draws(run, tmp_path):
     blind.save(labelled(run), run.folder)
-    report.draw(report.collect(run), tmp_path / "e1.png")
+    report.draw(report.collect(run, PRICES), tmp_path / "e1.png")
     assert (tmp_path / "e1.png").stat().st_size > 10_000
+
+
+def test_a_run_without_gated_pull_is_refused(tmp_path):
+    result = runner.replay([FILLER, END], [ACME], fixed_config(), ["push"])
+    rundir.save(result, fixed_config(), str(tmp_path), tmp_path / "run")
+    with pytest.raises(ValueError, match="needs push and gated pull"):
+        report.collect(rundir.load(tmp_path / "run"), PRICES)
+
+
+def test_an_older_run_loads_unless_it_lacks_a_pipeline_setting(run):
+    path = run.folder / "config.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["eval"]["blind"], saved["prices"]["search_compute"]
+    saved["prices"]["search"] = 0.123
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    loaded = rundir.load(run.folder).config
+    assert loaded.eval.blind == CONFIG and loaded.prices.search == 0.123
+    del saved["match"]["top_k"]
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    with pytest.raises(ValueError, match="top_k"):
+        rundir.load(run.folder)

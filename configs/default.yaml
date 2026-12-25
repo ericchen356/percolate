@@ -99,7 +99,8 @@ eval:
 
 prices:                      # USD (D-007)
   search: 0.0005             # assumption; retrieval only, judging is charged separately
-  search_sweep: [0.00001, 0.0001, 0.0005, 0.002, 0.004, 0.007]
+  search_compute: 6.0e-8     # measured 4.3 ms on the news slice, on the vCPU that prices the lookup (D-032)
+  search_sweep: [6.0e-8, 0.000001, 0.00001, 0.0001, 0.0005, 0.002, 0.007]
   pull_run_all_in: 0.002     # Exa Monitors list price per run, a reference line only
   embed_passage: 1.5e-7      # assumption: 1k passages/s on a $0.526/h GPU
   ce_pair: 1.5e-7            # assumption: 1k pairs/s on the same GPU

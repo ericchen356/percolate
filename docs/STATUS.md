@@ -1,17 +1,21 @@
 # Status
 
-- **Milestone:** M1 Pull path is closed. Plan: `docs/plans/M1.md`. M0 is closed.
-- **Done:** slices 1-6 up to `bb293ee`; `judge-check` `918fce9`; Windows support `1b04ec6`; judge on and prompt frozen as `judge-1` `c0008b6`; generator and warm-up `b166961`; measurements `af8a356`; review fixes `58bd595`. All of it is on `main`, and pushed up to `53daac4`.
-- **In progress:** the plan for the push path and E1, `docs/plans/M2.md`. It waits for approval. No code yet.
-- **Next:** once approved, log D-024 to D-029, then slice 1 (contracts) on `main`. The tracks start after slice 4.
-- **How to verify:** `/prove`. Last result PASS: `check.sh` ALL PASSED, invariants PASS, the same 278 alert IDs in four runs, no live calls. Verifier, reviewer and eval-auditor pass, the auditor on its second round.
-- **Checkouts:** the main session works on `main` in the main checkout. In M2 each track gets its own worktree on `track/<name>` (`docs/AGENT_WORKFLOW.md` §7), once the M2 plan is approved and its contracts are on `main`.
-- **Machines:** a cached replay takes about 100 s on the Windows machine and needs Git Bash. The judge cache is in `.cache/` and is not in git: a machine without it pays about $1.60 for a full run (use `--warm-up`). The key goes in `.env`; the first one expires on 2027-01-22.
+- **Milestone:** M2 Push path and E1. Plan with all results: `docs/plans/M2.md`. M0 and M1 are closed.
+- **Done:** pull fixes `79bc82c`; monitor index, cross-encoder, calibrator, stored results `5235122`; fit on dev monitors `6c5b8df`, `35e3f2c`; blind labels and report `154eace`, `a7fe9e3`; no limit of 50 monitors per change `4c042e4`; first result `2d63f67`. All on `main`. Pushed only up to `53daac4`.
+- **Result:** `docs/results/e1.md`. Push alerts in 1.5 s against 31 min and makes the same judge calls as gated pull ($3.69 for 1,900 monitors, 48 hours, 9.3% of the feed). Gated pull pays for 90,960 searches on top: $45 at the assumed $0.50 per 1,000, nothing at measured compute (D-032). The gate that both share keeps 9 of 16 pieces of news, so **the recall target of 95% is missed**.
+- **In progress:** REVIEWS
+- **Next:**
+  1. A better ranker behind the similarity cut. A new threshold alone does not help (plan, "The large run").
+  2. A fitting set of generated monitors, apart from the 100 reference monitors.
+  3. Then story clustering, the router and the crossover sweep.
+- **How to verify:** `/prove`. Last result: `check.sh` ALL PASSED (354 tests); invariants PASS on `runs/tiny_ce`, `runs/tiny_e5`, `runs/news48`, `runs/news48_similarity`; a cached replay gives the same alert IDs with no live calls.
+- **Machine state that is not in git:** the judge cache and model results in `.cache/percolate`, the news slice in `data/raw/news48`, the CUDA environment in `.cache/venv-gpu` (the large runs start from it), all of `runs/`. Rebuilding everything costs about $27. The API key expires on 2027-01-22.
 
 ## Open questions for Eric
 
-- Approve the plan: spend of up to $40, D-024 to D-029, contract changes, two tracks or one session.
-- Check the 156 fixture labels before the calibrator is fitted (slice 9).
+- **How to raise recall.** Options: (a) a larger cross-encoder on the GPU, no API cost; (b) more than 60 words per page; (c) a small LLM as the gate. Recommended: (a) first, measured on new monitors. New labels need about 500 monitors, about $12 of judge calls, and a rerun of the comparison about $5.
+- **Check the 156 fixture labels:** `runs/label_check_dev.md` and `runs/label_check_heldout.md`. Until then every result says that they are as drafted.
+- Push `main` to the remote?
 
 ## Contract requests
 
@@ -19,29 +23,18 @@ None.
 
 ## Known limits, by deadline
 
-**Before tuning in M2**
-- `compare` prints no dev recall, so there is nothing safe to tune against yet.
-- Held-out results have been seen once (recall: pull 0.98, push and gated pull 0.68). Do not change `judge-1` because of them.
-- `percolate judge` accepts held-out monitors without a warning. `judge-check` refuses them.
-- Four true checks send an alert even at low confidence, and only 0.4 to 0.7 escalates. It happened once in 6,402 (confidence 0.35).
+**Before tuning the gate again**
+- Held-out results of the tiny fixture have been read twice, and the 100 reference monitors of the large run once, with four misses read one by one (all from its dev side). Fit on other monitors, and report on these 100 only once more.
+- 16 pieces of news give a wide interval. More reference monitors cost about $0.12 each (ungated pull).
 
-**Before any E1 or E2 number**
-- A person checks the fixture labels row by row. They were accepted as drafted.
-- Pages already seen fill the 40 search slots: in the median later run on push-type monitors, 39 of 40. Pages over the cap can drop out of the results unjudged (69 pairs on push-type monitors, no labelled dev loss). Favours push, and grows with the corpus.
-- Pages over the cap in pull's final run are lost (84 pairs on all monitors, none on push-type ones). Favours push.
-- BM25 searches the query only, not the examples. On dev monitors, adding them raised recall@10 from 0.93 to 1.00 and changed nothing at 20 or 40. Test it at 2k monitors. Favours push.
-- Pull's last run is free, including gate and judge work on changes inside the window. On a two-day replay this makes a daily break-even price about 10 times too high. Favours pull.
-- Pull is not charged for embedding changes; push is, and the time counts in its latency. Index upkeep is neither charged nor timed on either path. Favours pull.
-- Near-copies count towards pull's cap of 10 although they need no judge call. Slightly favours push.
-- One search carries four query vectors for the price of one. Favours pull.
-- The warm-up judges push first, while connections open, so push's judge latency is too high (for answers of 180-260 tokens, a median of 2.7 s at the start and 1.5 s later). Favours pull. Do not quote it.
-- After a warm-up the ledger says every verdict was cached. Record live and cached calls per path.
-- An alert on a later update does not count for an earlier one. Unlisted pairs count as wrong. There is no paired interval for push against pull. The ANN price does not grow with the number of monitors.
-- Source delay is known only for invented pages. Do not quote it.
-- Rebuilding BM25 on every page is too slow for the 2k slice.
+**Before the crossover sweep**
+- `match.top_k` must stay at least the number of monitors, or gated pull pays for more cross-encoder pairs than push (D-031).
+- An alert on a later update does not count for an earlier one. Unlisted pairs of the tiny fixture count as wrong.
+- One search carries up to six query texts for the price of one. Favours pull.
 
 **M3**
+- Stories come from word overlap, which splits events. Duplicate alerts cannot be reported before real clustering.
 - `mark_event` runs before judging, so a crash in the live pipeline could lose an alert. An alert cites one article only.
 - asyncio needs a localhost socket on Windows, which the test socket block forbids. That test is skipped there.
 
-**Unverified:** feeds other than CC-NEWS, and the cross-encoder model.
+**Unverified:** feeds other than CC-NEWS.

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from percolate import ledger
+from percolate.config import Prices
 from percolate.eval import blind, compare, cost_model, metrics
 from percolate.rundir import Run
 
@@ -28,28 +29,36 @@ LIMITS = (
     "pages by event.",
     "Recall is pooled: it counts news that at least one path alerted on. News that all paths "
     "missed is not in it, so the true recall of every path is lower. Ungated pull judges the most "
-    "pages and so finds nearly the whole pool by construction. The control "
-    "pages below show how much news the judge may have turned down on every path.",
+    "pages and so finds nearly the whole pool by construction. The control pages bound the news "
+    "that the judge turned down, but only among pages above the similarity cut.",
     "The labels come from a language model that saw neither the path nor the judge's answer. "
     "It is the model that the judge escalates to, with another prompt and more effort, so it may "
     "share the judge's mistakes. No person has checked the labels.",
     "The threshold was fitted on 19 monitors of the small fixture, whose labels no person has "
-    "checked. Nothing was tuned on this run.",
-    "The costs hold at the recall shown. A gate that keeps more news sends more pages to the "
-    "judge on push and on gated pull alike, so both get dearer and the ratio between them "
-    "shrinks.",
+    "checked. No threshold was tuned on this run. After a first pass, push's limit of monitors "
+    "per change was lifted because gated pull has none (no alert changed), and the counting of "
+    "news and the choice of control pages were corrected.",
+    "**The price of a search decides the cost result, and it is an assumption.** Push's lookup is "
+    "priced at measured compute. A search at measured compute over this small index would cost "
+    "nearly nothing too, and both gated paths would then cost the same. The assumed price stands "
+    "for a search over a web-scale index, bought as a service. Quote a cost ratio only together "
+    "with its search price. Favours push.",
+    "The costs hold at the recall shown. A gate that keeps more news makes both gated paths "
+    "dearer by the same amount, so the ratio between them shrinks (table above). Favours push.",
     "Pages are cut to their first 60 words on every path.",
     "One search carries up to six query texts for the price of one. Favours pull.",
     "Embedding pull's document index is not charged in the chart. Favours pull. The table has a "
     "line with it. Updating either index is not timed.",
+    "Judge and model results were replayed from a cache. Their cost and duration are those of the "
+    "original calls, on every path.",
     "Costs at the full change rate assume that the rest of the news has the same mix, and that "
-    "pull's limit of judged pages per run is not reached more often. The limit would save pull "
-    "judge calls and delay or lose alerts.",
+    "pull's limit of judged pages per run is not reached more often. It would be: some "
+    "pages would then wait for a later run, so pull's latency at the full rate would be higher.",
     "Prices of search, embedding, lookup and cross-encoder are assumptions (D-007, D-026). Only "
     "the judge's token prices are list prices.",
     "Ungated pull's latency covers only its sample of the monitors, the others cover all.",
     "Latency is service time without queueing, with the embedder and the cross-encoder on one "
-    "consumer GPU and nothing else running. The delay between publication and crawl is not "
+    "consumer GPU. The delay between publication and crawl is not "
     "known for these pages and is not included.",
 )
 
@@ -76,31 +85,47 @@ class Result:
     wanted: int
     changes: int
     hours: float
+    prices: Prices  # today's, not those saved with the run
+    search_s: float  # mean measured time of one search
+    judged_now: int  # pages of the shared monitors that passed the gate as it is
 
     @property
     def scale(self) -> float:
         """How many times more changes the whole feed has than this slice."""
         return 1 / self.view.sampling_fraction
 
-    def cost(self, path: str, search_price: float | None = None, factor: float = 1) -> float:
-        prices = self.run.config.prices
+    def cost(
+        self,
+        path: str,
+        search_price: float | None = None,
+        factor: float = 1,
+        judging: float = 1,
+    ) -> float:
+        """`factor` is the change rate against this run, `judging` the pages sent to the judge
+        against this run, at the same cost for each page."""
+        prices = self.prices
         if search_price is not None:
             prices = prices.model_copy(update={"search": search_price})
         ops = self.paths[path].ops
         assert ops is not None, f"{path} ran only a sample of the monitors"
-        return cost_model.total_cost(cost_model.at_change_rate(ops, factor), prices)
+        whole = cost_model.at_change_rate(ops, factor)
+        whole = {op: n * (judging if op.startswith("judge_") else 1) for op, n in whole.items()}
+        return cost_model.total_cost(whole, prices)
 
     def break_even(self, path: str, factor: float = 1) -> float | None:
         """The search price at which this pull path costs as much as push."""
         push, pull = (self.paths[p].ops for p in ("push", path))
         assert push is not None and pull is not None
         push, pull = (cost_model.at_change_rate(ops, factor) for ops in (push, pull))
-        return cost_model.break_even_search_price(push, pull, self.run.config.prices)
+        return cost_model.break_even_search_price(push, pull, self.prices)
 
 
-def collect(run: Run) -> Result:
+def collect(run: Run, prices: Prices) -> Result:
     view = compare.View(run)
     config = run.config
+    start, end = (datetime.fromisoformat(t) for t in run.summary["window"])
+    if not {"push", "pull_gated"} <= set(view.paths) - view.sampled or start == end:
+        raise ValueError("a report needs push and gated pull on all monitors, over some time")
     labels = blind.load(run.folder)
     sampling: dict[str, Any] = {
         "bootstrap_samples": config.eval.bootstrap_samples,
@@ -134,7 +159,9 @@ def collect(run: Run) -> Result:
             ops=view.ops(path) if whole else None,
             alerts=len(view.alerts(path, view.shared)),
         )
-    start, end = (datetime.fromisoformat(t) for t in run.summary["window"])
+    searches = [
+        r.duration_s for r in run.records if r.type == "search_run" and r.path == "pull_gated"
+    ]
     return Result(
         run=run,
         view=view,
@@ -150,6 +177,15 @@ def collect(run: Run) -> Result:
         wanted=len({(x.monitor_id, x.news) for x in labels or () if x.alerted and x.wanted}),
         changes=max(s["events_ingested"] for s in run.summary["paths"].values()),
         hours=(end - start) / timedelta(hours=1),
+        prices=prices,
+        search_s=sum(searches) / len(searches) if searches else 0.0,
+        judged_now=sum(
+            r.type == "candidate_scored"
+            and r.path == "pull_gated"
+            and r.passed
+            and r.monitor_id in view.shared
+            for r in run.records
+        ),
     )
 
 
@@ -177,7 +213,7 @@ def gate_curve(
 def markdown(result: Result, ablation: Result | None, chart: str) -> str:
     """The report: headline table, prices, chart, caption and limits."""
     run, view = result.run, result.view
-    prices = run.config.prices
+    prices = result.prices
     columns: list[tuple[str, Result, str]] = [
         (NAMES[path], result, path) for path in ("push", "pull_gated", "pull") if path in view.paths
     ]
@@ -205,9 +241,13 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         ["Searches", *count(ledger.SEARCH)],
         ["Cross-encoder pairs", *count(ledger.CE_PAIR)],
         ["Judge calls", *count(ledger.JUDGE_CALL)],
-        ["Cost, sampled news", *priced(lambda r, p: f"${r.cost(p):.3g}")],
+        [f"Cost at {_per_1000(prices.search)}", *priced(lambda r, p: f"${r.cost(p):.3g}")],
         [
-            "Same, with pull's index charged",
+            f"Cost at {_per_1000(prices.search_compute)} (measured compute)",
+            *priced(lambda r, p: f"${r.cost(p, prices.search_compute):.3g}"),
+        ],
+        [
+            f"Cost at {_per_1000(prices.search)}, with pull's index charged",
             *priced(
                 lambda r, p: (
                     f"${r.cost(p) + cost_model.index_upkeep(r.paths[p].ops or {}, prices):.3g}"
@@ -215,13 +255,13 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
             ),
         ],
         [
-            f"Cost, all news (x{result.scale:.3g})",
+            f"Cost at {_per_1000(prices.search)}, whole feed (x{result.scale:.3g})",
             *priced(lambda r, p: f"${r.cost(p, factor=r.scale):.3g}"),
         ],
     ]
     sweep = [
         [
-            _dollars(price),
+            _dollars(1000 * price),
             *(
                 f"${result.cost(path, price, factor):.3g}"
                 for factor in (1, result.scale)
@@ -239,11 +279,11 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "",
         *_table(["", *(name for name, _, _ in columns)], rows),
         "",
-        f"Costs are for {result.hours:.0f} hours and {len(view.compared):,} monitors, at "
-        f"${prices.search:g} per search. Recall and precision use the {len(view.shared)} monitors "
-        "that every path ran.",
+        f"Costs are for {result.hours:.0f} hours and {len(view.compared):,} monitors. Recall and "
+        f"precision use the {len(view.shared)} monitors that every path ran.",
         "",
     ]
+    lines += _target(result)
     if result.versus:
         lines += ["Recall of push minus the other path, paired by monitor:", ""]
         lines += [
@@ -256,20 +296,24 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
     lines += [
         "## Cost by search price",
         "",
-        "Exa lists $2 per 1,000 monitor runs ($0.002), which includes more than retrieval.",
+        f"The lowest price is measured: one search took {1000 * result.search_s:.1f} ms here, on "
+        "an index of only this slice, at the hardware price that push's lookup is charged. The "
+        "others are assumptions for a web-scale search bought as a service. Exa lists $2 per 1,000 "
+        "monitor runs, which includes more than retrieval.",
         "",
         *_table(
             [
-                "Price per search",
+                "Price of 1,000 searches",
                 "Push, sampled news",
                 "Gated pull, sampled news",
-                "Push, all news",
-                "Gated pull, all news",
+                "Push, whole feed",
+                "Gated pull, whole feed",
             ],
             sweep,
         ),
         "",
-        f"Break-even price per search: {_price(result.break_even('pull_gated'))} on the sampled "
+        "Break-even price of 1,000 searches: "
+        f"{_price(result.break_even('pull_gated'))} on the sampled "
         f"news, {_price(result.break_even('pull_gated', result.scale))} at the full change rate. "
         "Push is cheaper above it.",
         "",
@@ -279,6 +323,20 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _target(result: Result) -> list[str]:
+    """Whether push reaches the design's recall target against ungated pull."""
+    push, pull = (result.paths[p].recall if p in result.paths else None for p in ("push", "pull"))
+    if push is None or pull is None or not pull.hits:
+        return []
+    share, target = push.hits / pull.hits, result.run.config.rerank.recall_target
+    verdict = "The target is met." if share >= target else "**The target is missed.**"
+    return [
+        f"The design asks push for {target:.0%} of ungated pull's recall (context doc §16.4). It "
+        f"reaches {share:.0%}. {verdict}",
+        "",
+    ]
 
 
 def _control_section(result: Result) -> list[str]:
@@ -292,7 +350,8 @@ def _control_section(result: Result) -> list[str]:
         f"Control: the judge turned down {result.near_misses:,} pages that had passed the "
         f"similarity cut, on stories without any alert. The labeller read {asked} of them at "
         f"random and wanted {wanted}. With {level:.0%} confidence the share is below {top:.1%}, "
-        f"which is up to {top * result.near_misses:,.0f} pages that no path sent.",
+        f"which is up to {top * result.near_misses:,.0f} pages that no path sent. This says "
+        "nothing about pages below the similarity cut.",
         "",
     ]
 
@@ -307,17 +366,37 @@ def _gate_section(result: Result, ablation: Result | None) -> list[str]:
     rows = []
     for share in KEPT_SHARES:
         need = math.ceil(share * result.wanted)
-        cells = [next((f"{n:,}" for kept, n in r.curve if kept >= need), "-") for _, r in columns]
-        rows.append([f"{share:.0%} ({need} of {result.wanted})", *cells])
+        pages = [next((n for kept, n in r.curve if kept >= need), None) for _, r in columns]
+        row = [f"{share:.0%} ({need} of {result.wanted})"]
+        row += ["-" if n is None else f"{n:,}" for n in pages]
+        more = None if pages[0] is None else pages[0] / max(result.judged_now, 1)
+        for factor in (1, result.scale):
+            costs = [
+                "-" if more is None else f"${result.cost(path, None, factor, more):,.3g}"
+                for path in ("push", "pull_gated")
+            ]
+            row.append(" / ".join(costs))
+        rows.append(row)
     return [
         "## What a looser gate would cost",
         "",
         f"Pages that would go to the judge for the {len(result.view.shared)} monitors, by the "
-        "share of wanted news that the gate keeps. A dash means that the similarity cut "
-        "before the gate already lost too many. This is read off the result "
-        "itself: it shows the size of the problem and must not be used to choose a threshold.",
+        f"share of wanted news that the gate keeps. Today it is {result.judged_now:,} pages. A "
+        "dash means that the similarity cut before the gate already lost too many. The costs are "
+        "estimates for push / gated pull with the first gate and all monitors, at "
+        f"{_per_1000(result.prices.search)}: judge cost grows with the pages. This is read off the "
+        "result itself: it shows the size of the problem and must not be used to choose a "
+        "threshold.",
         "",
-        *_table(["Wanted news kept", *(f"Gate: {name}" for name, _ in columns)], rows),
+        *_table(
+            [
+                "Wanted news kept",
+                *(f"Pages, gate: {name}" for name, _ in columns),
+                "Cost, sampled news",
+                "Cost, whole feed",
+            ],
+            rows,
+        ),
         "",
     ]
 
@@ -326,6 +405,8 @@ def caption(result: Result) -> str:
     run, view = result.run, result.view
     fakes = [name for name, kind in run.summary["components"].items() if kind == "fake"]
     stand_ins = f" Stand-ins: {', '.join(fakes)}." if fakes else ""
+    if result.labels is not None:
+        stand_ins += " Wanted news was labelled by a model and not checked by a person."
     fraction = view.sampling_fraction
     share = f", a {fraction:.1%} sample of the feed" if fraction < 1 else ""
     samples = "".join(
@@ -358,7 +439,7 @@ def _ratio(ratio: metrics.Ratio | None) -> str:
 def _price(price: float | None) -> str:
     if price is None:
         return "n/a"
-    return f"${price:.2g}" if price > 0 else "none (push is cheaper even with free searches)"
+    return _dollars(1000 * price) if price > 0 else "none (push is cheaper even with free searches)"
 
 
 # --- chart -----------------------------------------------------------------------------------
@@ -434,43 +515,55 @@ def _clean(axis: Any, title: str, grid: str) -> None:
 def _cost_panel(axis: Any, result: Result, factor: float, title: str) -> None:
     from matplotlib.ticker import FuncFormatter, NullFormatter
 
-    prices = result.run.config.prices
+    prices = result.prices
     low, high = min(prices.search_sweep), max(prices.search_sweep)
     sweep = [low * (high / low) ** (i / 60) for i in range(61)]
+    shown = [1000 * price for price in sweep]
     for name in ("push", "pull_gated"):
         costs = [result.cost(name, price, factor) for price in sweep]
-        axis.plot(sweep, costs, color=COLORS[name], linewidth=2, solid_capstyle="round")
+        axis.plot(shown, costs, color=COLORS[name], linewidth=2, solid_capstyle="round")
         axis.plot(
-            *(sweep[-1:], costs[-1:]),
+            *(shown[-1:], costs[-1:]),
             **{"marker": "o", "markersize": 8, "markeredgewidth": 2},
             **{"color": COLORS[name], "markeredgecolor": SURFACE},
         )
         axis.annotate(
             f"{NAMES[name]}  ${costs[-1]:,.3g}",
-            (sweep[-1], costs[-1]),
+            (shown[-1], costs[-1]),
             **{"xytext": (0, 9), "textcoords": "offset points", "ha": "right", "color": INK},
+            bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1.5},  # over the price line
         )
-    axis.axvline(prices.search, color=MUTED, linewidth=1.5, linestyle=(0, (4, 2.7)), zorder=1)
-    axis.annotate(
-        f"Assumed ${prices.search:g}",
-        (prices.search, 0.03),
-        xycoords=("data", "axes fraction"),
-        **{"xytext": (5, 0), "textcoords": "offset points", "color": MUTED, "fontsize": 9},
-    )
+    for price, name in ((prices.search_compute, "Measured"), (prices.search, "Assumed")):
+        axis.axvline(1000 * price, color=MUTED, linewidth=1.5, linestyle=(0, (4, 2.7)), zorder=1)
+        axis.annotate(
+            f"{name} {_dollars(1000 * price)}",
+            (1000 * price, 0.03),
+            xycoords=("data", "axes fraction"),
+            **{"xytext": (5, 0), "textcoords": "offset points", "color": MUTED, "fontsize": 9},
+        )
     axis.set_xscale("log")
     axis.set_yscale("log")
     for ruler in (axis.xaxis, axis.yaxis):
         ruler.set_major_formatter(FuncFormatter(lambda value, _: _dollars(value)))
         ruler.set_minor_formatter(NullFormatter())
     axis.margins(y=0.14)
-    axis.set_xlabel("Price of one search (log scale)")
+    axis.set_xlabel("Price of 1,000 searches (log scale)")
     axis.set_ylabel(f"Cost of {result.hours:.0f} hours (log scale)")
     _clean(axis, title, "y")
 
 
 def _dollars(value: float) -> str:
     """Without an exponent, which `g` uses for small numbers."""
-    return f"${value:,.0f}" if value >= 1 else "$" + f"{value:.6f}".rstrip("0")
+    if value >= 1:
+        return f"${value:,.0f}"
+    if value >= 0.1:
+        return f"${value:.2f}"
+    digits = 1 - math.floor(math.log10(value))  # two significant ones
+    return "$" + f"{value:.{digits}f}".rstrip("0")
+
+
+def _per_1000(price: float) -> str:
+    return f"{_dollars(1000 * price)} per 1,000 searches"
 
 
 def _rows(axis: Any, names: Sequence[str]) -> None:
