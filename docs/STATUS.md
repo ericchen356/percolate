@@ -1,20 +1,21 @@
 # Status
 
-- **Milestone:** M2 Push path and E1. Plan with all results: `docs/plans/M2.md`. M0 and M1 are closed.
+- **Milestone:** M2 Push path and E1. Plans with all results: `docs/plans/M2.md`, then `docs/plans/ranker.md`. M0 and M1 are closed.
 - **Done:** pull fixes `79bc82c`; monitor index, cross-encoder, calibrator, stored results `5235122`; fit on dev monitors `6c5b8df`, `35e3f2c`; blind labels and report `154eace`, `a7fe9e3`; no limit of 50 monitors per change `4c042e4`; first result `2d63f67`, corrected `4368e7a`, `3fb5d33`. All on `main`. Pushed only up to `53daac4`.
-- **Result:** `docs/results/e1.md`. Push alerts in 1.5 s against 31 min and makes the same judge calls as gated pull ($3.69 for 1,900 monitors, 48 hours, 9.3% of the feed). Gated pull pays for 90,960 searches on top: $45 at the assumed $0.50 per 1,000, nothing at measured compute (D-032). The gate that both share keeps 9 of 16 pieces of news (labelled by a model, not checked by a person), so **the recall target of 95% is missed**.
-- **In progress:** nothing. Nothing blocking from the verifier on `4368e7a`, or from the reviewer and the eval-auditor on `3fb5d33`. After that only wording and one skipped-page case in the cost estimate changed (`28f2907`), covered by `check.sh`.
+- **Result:** `docs/results/README.md`. With the new gate (D-033, plan `docs/plans/ranker.md`) push and gated pull keep 14 of the 16 pieces of news that ungated pull finds, 0.88 [0.71, 1.00]. The old gate kept 9. The target of 95% is **still missed**. The judge costs 2.8 times as much on both paths ($2.14 on 350 monitors). Push alerts in 1.6 s against 31 min. A search price decides the cost ratio: $2.16 against $10.5 at the assumed $0.50 per 1,000 searches, equal at measured compute (D-032). A model wrote the labels, and no person has checked them.
+- **In progress:** REVIEWS2
 - **Next:**
-  1. A better ranker behind the similarity cut. Keeping 15 of the 16 with a lower threshold would make the judge an estimated 5 to 8 times dearer (plan, "The large run").
-  2. A fitting set of generated monitors, apart from the 100 reference monitors.
-  3. Then story clustering, the router and the crossover sweep.
-- **How to verify:** `/prove`. Last result: `check.sh` ALL PASSED (359 tests); invariants PASS on `runs/tiny_ce`, `runs/tiny_e5`, `runs/news48`, `runs/news48_similarity`; a cached replay gives the same alert IDs with no live calls.
-- **Machine state that is not in git:** the judge cache and model results in `.cache/percolate`, the news slice in `data/raw/news48`, the CUDA environment in `.cache/venv-gpu` (the large runs start from it), all of `runs/`. Rebuilding everything costs about $27. The API key expires on 2027-01-22.
+  1. What the similarity cut of 0.80 loses: judge a sample of pages below it, on monitors outside the reference.
+  2. More reference monitors. The 100 are unusually quiet (15 alerts with the old gate, 52 on average), so 16 pieces of news are too few to show 95%.
+  3. The large run on 1,900 monitors with the new gate, about $9.
+  4. Then story clustering, the router and the crossover sweep.
+- **How to verify:** `/prove`. Last result: `check.sh` ALL PASSED (367 tests); invariants PASS on `runs/news350`, `runs/news48_fit_gte`, `runs/tiny_gte`.
+- **Machine state that is not in git:** the judge cache and model results in `.cache/percolate`, the news slices in `data/raw/news48*`, the CUDA environment in `.cache/venv-gpu` (the large runs start from it), all of `runs/`. Rebuilding everything costs about $33. The first replay of the tiny fixture with the new model takes 4 minutes on the CPU, later ones read the stored scores. The API key expires on 2027-01-22.
 
 ## Open questions for Eric
 
-- **How to raise recall.** Options: (a) a larger cross-encoder on the GPU, no API cost; (b) more than 60 words per page; (c) a small LLM as the gate. Recommended: (a) first, measured on new monitors. New labels need about 500 monitors, about $12 of judge calls, and a rerun of the comparison about $5.
-- **Check the 156 fixture labels:** `runs/label_check_dev.md` and `runs/label_check_heldout.md`. Until then every result says that they are as drafted.
+- **Spend past $40?** About $33.20 is used. Items 1 to 3 above need about $20 together: about $2, $5 to $10 and $9.
+- **Check labels.** The gate now rests on blind labels of 250 monitors (`runs/news48_fit/blind_labels.jsonl`). The 156 fixture labels (`runs/label_check_dev.md`, `runs/label_check_heldout.md`) matter less than before, but are still unchecked.
 - Push `main` to the remote?
 
 ## Contract requests
@@ -24,8 +25,8 @@ None.
 ## Known limits, by deadline
 
 **Before tuning the gate again**
-- Held-out results of the tiny fixture have been read twice, and the 100 reference monitors of the large run once, with four misses read one by one (all from its dev side). Fit on other monitors, and report on these 100 only once more.
-- 16 pieces of news give a wide interval. More reference monitors cost about $0.12 each (ungated pull).
+- Held-out results of the tiny fixture have been read twice (not with the new gate). The 100 reference monitors have been scored twice, once per gate, and their misses are known. Another change of the gate needs new reference monitors.
+- 16 pieces of news give a wide interval. More reference monitors cost about $0.12 each (ungated pull), or about $0.03 each if push judges every page above the similarity cut instead.
 
 **Before the crossover sweep**
 - `match.top_k` must stay at least the number of monitors, or gated pull pays for more cross-encoder pairs than push (D-031).

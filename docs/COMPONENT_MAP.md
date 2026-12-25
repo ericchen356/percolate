@@ -159,7 +159,7 @@ Only the story clusterer still has no real implementation: every path uses the w
 - Config keys: `rerank`
 - Ledger events: none (the gate logs)
 - Tests: `test_rerank.py`, `test_fit.py`; `uv run pytest -m live tests/test_rerank.py` loads the real model
-- Traps: The model returns raw logits. An artifact in `configs/calibration/` is refused if model, revision, scorer or `min_score` differ from the config. Fit only on a run made with `--overlay configs/fit.yaml` (tau 0), and never on held-out monitors.
+- Traps: The model returns raw logits. An artifact in `configs/calibration/` is refused if model, revision, scorer or `min_score` differ from the config. The current one was fitted on `runs/news48_fit_gte` (`configs/fit_news.yaml`, tau 0) with its blind labels (D-033). Never fit on held-out monitors or on the 100 reference monitors: `scripts/make_fit_slice.py` leaves those out, and `report` refuses an overlap.
 - Status: real
 
 ## src/percolate/push/store.py
@@ -238,7 +238,7 @@ Only the story clusterer still has no real implementation: every path uses the w
 
 ## src/percolate/eval/fit.py, label_sheet.py
 - Role: fits the calibrator and chooses tau on dev monitors (D-027); writes the labels as text for a person to check
-- Run alone: `percolate calibrate <run>`, `percolate label-sheet <run>`
+- Run alone: `percolate calibrate <run>`, `percolate rankers <run>` (compares the models in `configs/rankers.yaml`), `percolate label-sheet <run>`
 - Config keys: `rerank.recall_target`
 - Ledger events: none
 - Tests: `test_fit.py`

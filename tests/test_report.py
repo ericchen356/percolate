@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -10,9 +11,10 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 
 from percolate import ledger, rundir, runner
 from percolate.cli import app
-from percolate.config import load_config
+from percolate.config import ROOT, load_config
 from percolate.eval import blind, metrics, report
 from percolate.judge.cache import Call
+from percolate.push import calibrate
 from percolate.types import ModelUsage
 
 CONFIG = load_config().eval.blind
@@ -188,6 +190,7 @@ def test_the_report_agrees_with_the_run_and_states_its_scope(run):
     for part in ("Stand-ins:", "10.0% sample", "bootstrap intervals", "Break-even", "`run`"):
         assert part in text, part
     assert all(limit in text for limit in report.LIMITS)
+    assert "an earlier calibration file" in text  # this run used a fake one
     assert columns(text, "Pooled recall") == ["1.00"] * 5
     for name, price in (("$0.50", prices.search), ("$0.00006", prices.search_compute)):
         costs = [f"${result.cost(path, price):.3g}" for path in ("push", "pull_gated", "pull")]
@@ -305,3 +308,35 @@ def test_prices_are_not_rounded_to_whole_dollars():
     assert [report._dollars(x) for x in (1.5, 2, 1000, 0.5, 0.00006)] == [
         *("$1.50", "$2", "$1,000", "$0.50", "$0.00006")
     ]
+
+
+def test_the_report_names_the_monitors_that_the_threshold_was_fitted_on(run, tmp_path, monkeypatch):
+    folder = tmp_path / "configs/calibration"
+    folder.mkdir(parents=True)
+    config = load_config()
+    fitted = calibrate.load(ROOT / config.rerank.calibration, config)
+    facts = {**fitted.fitted_on, "fixture": "fitting"}
+    fitted = fitted.model_copy(update={"fitted_on": facts})
+    (folder / "x.json").write_text(fitted.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(report, "ROOT", tmp_path)
+    [start, *_] = [r for r in run.records if r.type == "run_started"]
+    run.records[:] = [start.model_copy(update={"calibration": fitted.hash})]
+    view = SimpleNamespace(shared={"acme-2"}, compared={"acme-2", ACME.monitor_id})
+    text = report._threshold(run, view)  # type: ignore[arg-type]
+    assert f"fitted on {facts['dev_monitors']} other monitors" in text and "as well" not in text
+
+    def fitted_on(monitor):
+        (tmp_path / "fitting").mkdir(exist_ok=True)
+        path = tmp_path / "fitting/monitors.jsonl"
+        path.write_text(monitor.model_dump_json() + "\n", encoding="utf-8")
+
+    fitted_on(ACME)
+    assert "cover 1 of those monitors as well" in report._threshold(run, view)  # type: ignore[arg-type]
+    fitted_on(ACME.model_copy(update={"monitor_id": "acme-2"}))
+    with pytest.raises(ValueError, match="monitors that recall is scored on"):
+        report._threshold(run, view)  # type: ignore[arg-type]
+
+
+def test_a_pair_costs_what_it_cost_with_the_cross_encoder_of_the_run(run):
+    other = PRICES.model_copy(update={"ce_pair": 1.0})
+    assert report.collect(run, other).prices.ce_pair == run.config.prices.ce_pair

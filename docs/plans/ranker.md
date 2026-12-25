@@ -1,6 +1,6 @@
 # Plan: a better ranker for the gate
 
-Status: **in progress, 2026-12-24.** Eric asked to keep working on the recommendations in `docs/STATUS.md`. The $40 ceiling stays, with about $13 left.
+Status: **built, 2026-12-24.** Eric asked to keep working on the recommendations in `docs/STATUS.md`. The $40 ceiling stays, with about $13 left.
 
 ## Goal
 
@@ -58,3 +58,23 @@ Added after slice 1 and before any ranker was scored, because two football monit
 - From recorded calls on these 250 monitors: the judge costs $1.81, against $0.65 with the old gate (76 pieces of news) and $4.63 without a gate.
 - The similarity gate, fitted the same way, passes 14,195 pages. It hardly filters.
 - News that the similarity cut of 0.80 loses is not in these counts.
+
+## Slice 4: the one look
+
+Run `news350`: the 100 reference monitors and the 250 fitting monitors, $0.015 of new calls. Summary and limits: `docs/results/README.md`.
+
+- Push and gated pull keep 14 of the 16 pieces of news (0.88 [0.71, 1.00]), against 9 with the old gate. Ungated pull keeps 16. **The target of 95% is still missed**, by one piece below the similarity cut and one below the threshold.
+- Precision is 18 of 32, against 9 of 15 before and 20 of 37 for ungated pull.
+- On the same 350 monitors the judge costs $2.14 instead of $0.76, on both gated paths, and push sends 372 alerts instead of 158.
+- Latency of push: 1.59 s at the median, 5.26 s at the 95th percentile.
+- Tiny fixture, dev side only: 32 of 33, the same as ungated pull. Its held-out side was not looked at.
+
+The full run on 1,900 monitors was not repeated. It would cost about $9 of new judge calls, which passes the $40 ceiling.
+
+**Spend of this plan: $6.65.** Judge $3.83, labels $2.81, reference run $0.015. Total so far about $33.20 of $40.
+
+## Next
+
+1. The similarity cut. Nothing was judged below 0.80 outside the reference, so what it loses is not known. Judging a sample below it answers that.
+2. More reference monitors, drawn like the first 100. 16 pieces of news on a quiet sample cannot show whether 95% is reached.
+3. A repeat of the large run with the new gate.

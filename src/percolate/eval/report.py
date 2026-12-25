@@ -13,9 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from percolate import ledger
-from percolate.config import Prices
+from percolate.config import ROOT, Prices
 from percolate.eval import blind, compare, cost_model, metrics
+from percolate.push.calibrate import Calibration
 from percolate.rundir import Run
+from percolate.stream.replay import load_monitors
 
 NAMES = {"push": "Push", "pull_gated": "Gated pull", "pull": "Ungated pull"}
 NO_CE = "without the cross-encoder"
@@ -34,10 +36,6 @@ LIMITS = (
     "The labels come from a language model that saw neither the path nor the judge's answer. "
     "It is the model that the judge escalates to, with another prompt and more effort, so it may "
     "share the judge's mistakes. No person has checked the labels.",
-    "The threshold was fitted on 19 monitors of the small fixture, whose labels no person has "
-    "checked. No threshold was tuned on this run. After a first pass, push's limit of monitors "
-    "per change was lifted because gated pull has none (no alert changed), and the counting of "
-    "news and the choice of control pages were corrected.",
     "**The price of a search decides the cost result, and it is an assumption.** Push's lookup is "
     "priced at measured compute. A search at measured compute over this small index would cost "
     "nearly nothing too, and both gated paths would then cost the same. The assumed price stands "
@@ -131,6 +129,8 @@ class Result:
 def collect(run: Run, prices: Prices) -> Result:
     view = compare.View(run)
     config = run.config
+    # Today's prices, but a pair costs what it costs with the cross-encoder of this run.
+    prices = prices.model_copy(update={"ce_pair": config.prices.ce_pair})
     start, end = (datetime.fromisoformat(t) for t in run.summary["window"])
     if not {"push", "pull_gated"} <= set(view.paths) - view.sampled or start == end:
         raise ValueError("a report needs push and gated pull on all monitors, over some time")
@@ -385,10 +385,41 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "",
         "## What limits this result",
         "",
+        f"- {_threshold(run, view)}",
         *(f"- {limit}" for limit in LIMITS),
         "",
     ]
     return "\n".join(lines)
+
+
+def _threshold(run: Run, view: compare.View) -> str:
+    """Where the threshold of this run comes from, if its calibration file is still here."""
+    used = {r.calibration for r in run.records if r.type == "run_started"}
+    for path in sorted((ROOT / "configs/calibration").glob("*.json")):
+        fitted = Calibration.model_validate_json(path.read_text(encoding="utf-8"))
+        if used == {fitted.hash}:
+            facts = fitted.fitted_on
+            source = ROOT / str(facts["fixture"]) / "monitors.jsonl"
+            fitting = {m.monitor_id for m in load_monitors(source)} if source.exists() else set()
+            if facts["fixture"] != run.summary["fixture"] and fitting & view.shared:
+                raise ValueError("the threshold was fitted on monitors that recall is scored on")
+            both = len(fitting & view.compared)
+            return (
+                f"The threshold was fitted on {facts['dev_monitors']} other monitors "
+                f"(`{facts['fixture']}`), where it keeps {facts['news_kept']} of {facts['news']} "
+                "pieces of news. No person has checked those labels either. It was not changed "
+                "after this run."
+                + (
+                    f" Cost, latency and alert counts cover {both} of those monitors as well. "
+                    "Recall and precision do not."
+                    if both
+                    else ""
+                )
+            )
+    return (
+        "The threshold comes from an earlier calibration file, which was fitted on other monitors "
+        "(git history of `configs/calibration`). It was not tuned on this run."
+    )
 
 
 def _target(result: Result) -> list[str]:
