@@ -188,6 +188,9 @@ def calibrate(
     """Fit the calibrator and choose tau, on dev monitors only."""
     loaded = _load(run)
     config = loaded.config
+    if scorer == "cross_encoder" and config.rerank.scorer != scorer:
+        typer.echo(f"{run} holds no cross-encoder scores", err=True)
+        raise typer.Exit(2)
     rerank = config.rerank.model_copy(update={"scorer": scorer})
     loaded = replace(loaded, config=config.model_copy(update={"rerank": rerank}))
     target = config.rerank.recall_target
@@ -329,11 +332,11 @@ def blind_label(
         typer.echo("the runs are on different fixtures", err=True)
         raise typer.Exit(2)
     shared = set.intersection(*(comparing.View(run).shared for run in loaded))
-    chosen = blind.pairs(loaded, shared, config.seed)
+    chosen = blind.pairs(loaded, shared, config.eval.blind.controls, config.seed)
     calls = runner.build_model_calls(config, runner.build_stopwatch(config), purpose="blind")
     _, events = runner.judge_and_events(load_pages(folder / "pages.jsonl"), loaded[0].config)
     with _model_errors():
-        labels, failed = blind.label(
+        labels = blind.label(
             chosen,
             {m.monitor_id: m for m in load_monitors(folder / "monitors.jsonl")},
             {event_id: item.event for event_id, item in events.items()},
@@ -346,8 +349,11 @@ def blind_label(
     for alerted, name in ((True, "alerted"), (False, "turned down by the judge")):
         mine = [x for x in labels if x.alerted == alerted]
         typer.echo(f"{sum(x.wanted for x in mine)} of {len(mine)} pages {name} are wanted")
+    news = {(x.monitor_id, x.news) for x in labels if x.wanted and x.alerted}
+    failed = sum(x.reason == blind.NO_ANSWER for x in labels)
     typer.echo(
-        f"{len(shared)} monitors, {len(failed)} pages without a usable answer; model calls: "
+        f"{len(news)} pieces of news for {len(shared)} monitors; {failed} pages without a usable "
+        f"answer, counted as not wanted; model calls: "
         f"{calls.live} live (${calls.spent_usd:.4f}), {calls.cached} from the cache"
     )
 
@@ -368,10 +374,10 @@ def report(
     try:
         result = reporting.collect(_load(run))
         other = reporting.collect(_load(ablation)) if ablation else None
+        text = reporting.markdown(result, other, "e1.png")
     except ValueError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(2) from None
-    text = reporting.markdown(result, other, "e1.png")
     (folder / "e1.md").write_text(text, encoding="utf-8", newline="\n")
     reporting.draw(result, folder / "e1.png")
     typer.echo(f"-> {folder / 'e1.md'}, {folder / 'e1.png'}")

@@ -23,13 +23,16 @@ KEPT_SHARES = (0.5, 0.75, 0.9, 0.95)
 # Each limit with the side it favours. The run's own numbers are not repeated here.
 LIMITS = (
     "Stories are grouped by a word-overlap stand-in, the same one on every path. Duplicate "
-    "alerts are therefore not reported. It costs all paths about the same extra judge calls.",
+    "alerts are therefore not reported. It splits some events, which costs all paths about the "
+    "same extra judge calls. Recall does not use these groups: the labeller grouped the wanted "
+    "pages by event.",
     "Recall is pooled: it counts news that at least one path alerted on. News that all paths "
     "missed is not in it, so the true recall of every path is lower. Ungated pull judges the most "
-    "pages and so finds nearly the whole pool by construction. News that only the judge "
-    "turned down is estimated by the control pages below.",
+    "pages and so finds nearly the whole pool by construction. The control "
+    "pages below show how much news the judge may have turned down on every path.",
     "The labels come from a language model that saw neither the path nor the judge's answer. "
-    "It shares a vendor with the judge and may share its mistakes. No person has checked them.",
+    "It is the model that the judge escalates to, with another prompt and more effort, so it may "
+    "share the judge's mistakes. No person has checked the labels.",
     "The threshold was fitted on 19 monitors of the small fixture, whose labels no person has "
     "checked. Nothing was tuned on this run.",
     "The costs hold at the recall shown. A gate that keeps more news sends more pages to the "
@@ -44,6 +47,7 @@ LIMITS = (
     "judge calls and delay or lose alerts.",
     "Prices of search, embedding, lookup and cross-encoder are assumptions (D-007, D-026). Only "
     "the judge's token prices are list prices.",
+    "Ungated pull's latency covers only its sample of the monitors, the others cover all.",
     "Latency is service time without queueing. The delay between publication and crawl is not "
     "known for these pages and is not included.",
 )
@@ -65,8 +69,9 @@ class Result:
     view: compare.View
     paths: dict[str, PathResult]
     versus: dict[str, metrics.Difference | None]  # recall of push minus the other path
-    controls: tuple[int, int] | None  # wanted pages among the rejected ones that were labelled
-    curve: list[tuple[int, int]]  # wanted stories kept, and pages judged, at ever lower cuts
+    labels: list[blind.BlindLabel] | None
+    near_misses: int  # pages above the similarity cut that the judge turned down
+    curve: list[tuple[int, int]]  # wanted news kept, and pages judged, at ever lower cuts
     wanted: int
     changes: int
     hours: float
@@ -129,7 +134,6 @@ def collect(run: Run) -> Result:
             alerts=len(view.alerts(path, view.shared)),
         )
     start, end = (datetime.fromisoformat(t) for t in run.summary["window"])
-    rejected = [x.wanted for x in labels or () if not x.alerted]
     return Result(
         run=run,
         view=view,
@@ -139,9 +143,10 @@ def collect(run: Run) -> Result:
             for path in view.paths
             if scores and path != "push"
         },
-        controls=(sum(rejected), len(rejected)) if rejected else None,
+        labels=labels,
+        near_misses=len(blind.near_misses([run], view.shared)),
         curve=gate_curve(run.records, labels or (), view.shared),
-        wanted=len({(x.monitor_id, x.story_id) for x in labels or () if x.alerted and x.wanted}),
+        wanted=len({(x.monitor_id, x.news) for x in labels or () if x.alerted and x.wanted}),
         changes=max(s["events_ingested"] for s in run.summary["paths"].values()),
         hours=(end - start) / timedelta(hours=1),
     )
@@ -152,17 +157,17 @@ def gate_curve(
     labels: Sequence[blind.BlindLabel],
     monitors: Collection[str],
 ) -> list[tuple[int, int]]:
-    """For each wanted story that the gate scored, in order of score: how many of them a cut
+    """For each piece of wanted news that the gate scored, in order of score: how many of them a cut
     at its score keeps, and how many pages of all these monitors would go to the judge."""
-    stories = {(x.monitor_id, x.event_id): x.story_id for x in labels if x.alerted and x.wanted}
+    news = {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted}
     scores: list[float] = []
     best: dict[tuple[str, str], float] = {}
     for r in records:
         if r.type != "candidate_scored" or r.path != "pull_gated" or r.monitor_id not in monitors:
             continue
         scores.append(r.score)
-        if story := stories.get((str(r.monitor_id), str(r.event_id))):
-            key = (str(r.monitor_id), story)
+        if event := news.get((str(r.monitor_id), str(r.event_id))):
+            key = (str(r.monitor_id), event)
             best[key] = max(r.score, best.get(key, r.score))
     cuts = sorted(best.values(), reverse=True)
     return [(kept, sum(s >= cut for s in scores)) for kept, cut in enumerate(cuts, start=1)]
@@ -176,8 +181,12 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         (NAMES[path], result, path) for path in ("push", "pull_gated", "pull") if path in view.paths
     ]
     if ablation is not None:
-        at = [p for _, _, p in columns].index("push") + 1
-        columns.insert(at, (f"Push {NO_CE}", ablation, "push"))
+        if (ablation.run.summary["fixture"], ablation.labels) != (
+            run.summary["fixture"],
+            result.labels,
+        ):
+            raise ValueError("the runs were labelled apart: give both to one blind-label call")
+        columns += [(f"{NAMES[path]} {NO_CE}", ablation, path) for path in ("push", "pull_gated")]
 
     def priced(cell) -> list[str]:
         return [cell(r, p) if r.paths[p].ops is not None else "sample only" for _, r, p in columns]
@@ -241,13 +250,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
             for path, found in result.versus.items()
         ]
         lines.append("")
-    if result.controls:
-        wanted, asked = result.controls
-        lines += [
-            f"Control: of {asked} pages that the judge turned down, the labeller wanted {wanted} "
-            f"({wanted / asked:.0%}).",
-            "",
-        ]
+    lines += _control_section(result)
     lines += _gate_section(result, ablation)
     lines += [
         "## Cost by search price",
@@ -277,6 +280,22 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
     return "\n".join(lines)
 
 
+def _control_section(result: Result) -> list[str]:
+    controls = [x.wanted for x in result.labels or () if not x.alerted]
+    if not controls:
+        return []
+    wanted, asked = sum(controls), len(controls)
+    level = result.run.config.eval.confidence
+    top = metrics.upper_bound(wanted, asked, level)
+    return [
+        f"Control: the judge turned down {result.near_misses:,} pages that had passed the "
+        f"similarity cut, on stories without any alert. The labeller read {asked} of them at "
+        f"random and wanted {wanted}. With {level:.0%} confidence the share is below {top:.1%}, "
+        f"which is up to {top * result.near_misses:,.0f} pages that no path sent.",
+        "",
+    ]
+
+
 def _gate_section(result: Result, ablation: Result | None) -> list[str]:
     """How recall depends on the gate, which push and gated pull share."""
     if not result.curve:
@@ -293,11 +312,11 @@ def _gate_section(result: Result, ablation: Result | None) -> list[str]:
         "## What a looser gate would cost",
         "",
         f"Pages that would go to the judge for the {len(result.view.shared)} monitors, by the "
-        "share of wanted stories that the gate keeps. A dash means that the similarity cut "
+        "share of wanted news that the gate keeps. A dash means that the similarity cut "
         "before the gate already lost too many. This is read off the result "
         "itself: it shows the size of the problem and must not be used to choose a threshold.",
         "",
-        *_table(["Wanted stories kept", *(f"Gate: {name}" for name, _ in columns)], rows),
+        *_table(["Wanted news kept", *(f"Gate: {name}" for name, _ in columns)], rows),
         "",
     ]
 
@@ -481,7 +500,7 @@ def _recall_panel(axis: Any, result: Result) -> None:
     axis.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0%", "25%", "50%", "75%", "100%"])
     shared = len(result.view.shared)
     axis.set_xlabel(f"Share alerted, {shared} monitors, with 95% interval")
-    _clean(axis, f"Recall of the {result.wanted} wanted stories that any path found", "x")
+    _clean(axis, f"Recall of the {result.wanted} pieces of news that any path found", "x")
 
 
 def _latency_panel(axis: Any, result: Result) -> None:

@@ -1,6 +1,7 @@
 """Blind labels and the E1 report, on fakes."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -38,58 +39,84 @@ class Replies:
         return Call(self.reply(request, attempt), "end_turn", usage, "k", False, 0.0, "fixed")
 
 
+MONITORS = {"acme-funding", "acme-2", "quakes"}
+
+
 def labelled(run, wanted=True):
-    chosen = blind.pairs([run], {"acme-funding", "acme-2", "quakes"}, seed=1)
-    return [blind.BlindLabel(**p._asdict(), wanted=wanted, reason="") for p in chosen]
+    chosen = blind.pairs([run], MONITORS, 100, seed=1)
+    return [
+        blind.BlindLabel(
+            **p._asdict(), wanted=wanted, reason="", news=p.event_id if wanted else None
+        )
+        for p in chosen
+    ]
 
 
-def test_every_alerted_page_is_labelled_once_with_as_many_controls(run):
-    monitors = {"acme-funding", "acme-2", "quakes"}
-    chosen = blind.pairs([run, run], monitors, seed=1)
+def test_every_alerted_page_is_labelled_once_and_controls_are_near_misses(run):
+    def turn_down(alert):
+        """As if the judge had refused this page on every path."""
+        run.alerts[:] = [a for a in run.alerts if a.monitor_id != alert.monitor_id]
+
+    chosen = blind.pairs([run, run], MONITORS, 100, seed=1)
     alerted = {(a.monitor_id, e) for a in run.alerts for e in a.source_event_ids}
     assert alerted and {(p.monitor_id, p.event_id) for p in chosen if p.alerted} == alerted
-    controls = [p for p in chosen if not p.alerted]
-    assert len(chosen) == len({p[:2] for p in chosen}) and len(controls) <= len(alerted)
-    told = {(p.monitor_id, p.story_id) for p in chosen if p.alerted}
-    assert not {(p.monitor_id, p.story_id) for p in controls} & told
-    assert blind.pairs([run], monitors, seed=1) == chosen
-    assert {p.monitor_id for p in blind.pairs([run], {"acme-2"}, seed=1)} == {"acme-2"}
+    assert len(chosen) == len({p[:2] for p in chosen})
+    assert blind.pairs([run], MONITORS, 100, seed=1) == chosen
+    assert {p.monitor_id for p in blind.pairs([run], {"acme-2"}, 100, seed=1)} == {"acme-2"}
+
+    turn_down(next(a for a in run.alerts if a.monitor_id == "acme-2"))
+    near = blind.near_misses([run], MONITORS)
+    scored = {(r.monitor_id, r.event_id) for r in run.records if r.type == "candidate_scored"}
+    assert near and near.keys() <= scored and {m for m, _ in near} == {"acme-2"}
+    controls = [p for p in blind.pairs([run], MONITORS, 100, seed=1) if not p.alerted]
+    assert {(p.monitor_id, p.event_id) for p in controls} == near.keys()
+    assert not [p for p in blind.pairs([run], MONITORS, 0, seed=1) if not p.alerted]
 
 
-def test_the_labeller_sees_neither_path_nor_verdict_and_asks_twice(run):
-    news = page("acme.example/news", 10, "Acme AI closes round", FUNDING + " </page>")
-    _, events = runner.judge_and_events([news], fixed_config())
-    [(event_id, item)] = events.items()
+def events_of(*pages):
+    _, events = runner.judge_and_events(list(pages), fixed_config())
+    return {event_id: item.event for event_id, item in events.items()}
+
+
+def test_the_labeller_sees_neither_path_nor_verdict_and_asks_twice():
+    events = events_of(page("acme.example/news", 10, "Acme AI closes round", FUNDING + " </page>"))
+    [event_id] = events
     pair = blind.Pair("acme-funding", event_id, "story-9", True)
-    known = ([pair], {"acme-funding": ACME}, {event_id: item.event})
+    known = ([pair], {"acme-funding": ACME}, events)
     good = json.dumps({"reason": "r", "wanted": True})
     calls = Replies(lambda request, attempt: "not json" if attempt == 1 else good)
-    labels, failed = blind.label(*known, CONFIG, calls, 1)
-    assert [x.wanted for x in labels] == [True] and not failed and len(calls.requests) == 2
+    [found] = blind.label(*known, CONFIG, calls, 1)
+    assert found.wanted and found.news == event_id and len(calls.requests) == 2
     text = json.dumps(calls.requests[0])
     assert not any(word in text for word in ("push", "pull", "story-9", "alerted", event_id))
     content = calls.requests[0]["messages"][0]["content"]
     assert content.count("</page>") == 1  # the page cannot close its own tag
 
-    calls = Replies(lambda request, attempt: "{}")
-    labels, failed = blind.label(*known, CONFIG, calls, 1)
-    assert labels == [] and failed == [pair]
+    [failed] = blind.label(*known, CONFIG, Replies(lambda request, attempt: "{}"), 1)
+    assert not failed.wanted and failed.reason == blind.NO_ANSWER and failed.news is None
 
 
-def test_a_story_is_one_piece_of_news_and_controls_are_not_scored():
-    def made(event, story, alerted, wanted):
-        fields = {"monitor_id": "m", "event_id": event, "story_id": story, "reason": ""}
-        return blind.BlindLabel(**fields, alerted=alerted, wanted=wanted)
+def test_wanted_pages_about_one_event_become_one_piece_of_news():
+    events = events_of(*(page(f"n.example/{i}", i, f"Title {i}", f"Text {i}.") for i in range(4)))
+    order = sorted(events, key=lambda e: events[e].time_seen)
+    chosen = [blind.Pair("m", e, f"story-{e}", True) for e in reversed(order)]
+    monitors = {"m": ACME.model_copy(update={"monitor_id": "m"})}
+    replies = iter(['{"groups": [[1, 2]]}', '{"groups": [[2, 1], [3]]}'])  # the first lacks 3
 
-    labels = [
-        made("e1", "s1", True, True),
-        made("e2", "s1", True, True),
-        made("e3", "s2", True, False),
-        made("e4", "s3", False, True),
-    ]
+    def reply(request, attempt):
+        if request["system"] == blind.GROUP_SYSTEM:
+            return next(replies)
+        content = request["messages"][0]["content"]
+        return json.dumps({"reason": "", "wanted": "Title 3" not in content})
+
+    labels = blind.label(chosen, monitors, events, CONFIG, Replies(reply), 2)
+    news = {x.event_id: x.news for x in labels}
+    assert news == {order[0]: order[0], order[1]: order[0], order[2]: order[2], order[3]: None}
     options = {"bootstrap_samples": 10, "confidence": 0.9, "seed": 1}
-    scores = metrics.score([], blind.as_labels(labels), {"m"}, **options)
-    assert scores.recall.total == 1
+    truth = blind.as_labels(labels)
+    assert metrics.score([], truth, {"m"}, **options).recall.total == 2
+    control = labels[0].model_copy(update={"event_id": "c", "alerted": False, "wanted": True})
+    assert blind.as_labels([*labels, control]) == truth
 
 
 def test_the_gate_curve_counts_the_pages_judged_for_each_story_kept(run):
@@ -99,9 +126,9 @@ def test_the_gate_curve_counts_the_pages_judged_for_each_story_kept(run):
         fields = {"event_id": event, "monitor_id": "m", "path": "pull_gated", "score": score}
         return scored.model_copy(update=fields)
 
-    def wanted(event, story, value=True):
-        fields = {"monitor_id": "m", "event_id": event, "story_id": story, "reason": ""}
-        return blind.BlindLabel(**fields, alerted=True, wanted=value)
+    def wanted(event, news, value=True):
+        fields = {"monitor_id": "m", "event_id": event, "story_id": event, "reason": ""}
+        return blind.BlindLabel(**fields, alerted=True, wanted=value, news=news)
 
     records = [pair(f"e{score}", score) for score in (9, 8, 5, 4, 1)]
     labels = [wanted("e8", "a"), wanted("e4", "a"), wanted("e1", "b"), wanted("e9", "c", False)]
@@ -129,8 +156,59 @@ def test_the_report_agrees_with_the_run_and_states_its_scope(run):
     for part in ("Stand-ins:", "10.0% sample", "bootstrap intervals", "Break-even", "`run`"):
         assert part in text, part
     assert all(limit in text for limit in report.LIMITS)
-    row = next(line for line in text.splitlines() if line.startswith("| Pooled recall"))
-    assert row.count("1.00") >= 4
+    assert columns(text, "Pooled recall") == ["1.00"] * 5
+    assert columns(text, "Cost, sampled news")[0] == f"${result.cost('push'):.3g}"
+
+
+def columns(text, name):
+    row = next(line for line in text.splitlines() if line.startswith(f"| {name}"))
+    return [cell.split()[0] for cell in row.split("|")[2:-1]]
+
+
+def test_paths_with_different_recall_and_a_sampled_reference(tmp_path):
+    news = page("acme.example/news", 10, "Acme AI closes round", FUNDING, key="acme-1")
+    monitors = [ACME, QUAKE, ACME.model_copy(update={"monitor_id": "acme-2"})]
+    config = fixed_config(pull={"ungated_sample": 2})
+    result = runner.replay([FILLER, news, END], monitors, config)
+    rundir.save(result, config, str(tmp_path), tmp_path / "run")
+    run = rundir.load(tmp_path / "run")
+    [shared, *_] = [a.monitor_id for a in run.alerts if a.path == "pull"]
+    run.alerts[:] = [a for a in run.alerts if (a.path, a.monitor_id) != ("push", shared)]
+    blind.save(labelled(run), run.folder)
+    found = report.collect(run)
+    text = report.markdown(found, None, "e1.png")
+    recall = dict(zip(("push", "pull_gated", "pull"), columns(text, "Pooled recall"), strict=True))
+    total = found.wanted
+    assert recall == {"push": f"{1 - 1 / total:.2f}", "pull_gated": "1.00", "pull": "1.00"}
+    assert f"- against ungated pull: {-1 / total:+.2f}" in text
+    assert columns(text, "Cost, sampled news")[2] == "sample"
+    with pytest.raises(AssertionError, match="only a sample"):
+        found.cost("pull")
+    assert "Ungated pull ran for 2 of them" in text
+
+
+def test_the_control_text_gives_the_size_and_the_upper_bound(run):
+    labels = labelled(run)
+    labels += [
+        labels[0].model_copy(update={"event_id": f"c{i}", "alerted": False, "wanted": i == 0})
+        for i in range(50)
+    ]
+    blind.save(labels, run.folder)
+    text = report.markdown(replace(report.collect(run), near_misses=2000), None, "e1.png")
+    assert "turned down 2,000 pages" in text and "wanted 1." in text
+    assert "below 9.1%, which is up to 183 pages" in text
+
+
+def test_the_upper_bound_by_hand():
+    assert metrics.upper_bound(0, 100, 0.95) == pytest.approx(1 - 0.05**0.01)
+    assert metrics.upper_bound(3, 3, 0.95) == pytest.approx(1)
+
+
+def test_an_ablation_with_other_labels_is_refused(run):
+    blind.save(labelled(run), run.folder)
+    result = report.collect(run)
+    with pytest.raises(ValueError, match="labelled apart"):
+        report.markdown(result, replace(result, labels=result.labels[1:]), "e1.png")
 
 
 def test_alerts_without_a_label_stop_the_report(run):

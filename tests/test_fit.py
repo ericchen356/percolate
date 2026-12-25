@@ -101,3 +101,27 @@ def test_the_command_reads_only_dev_monitors(tmp_path):
     rundir.save(runner.replay(pages, monitors, strict), strict, str(fixture), tmp_path / "strict")
     refused = CliRunner().invoke(app, ["calibrate", str(tmp_path / "strict")])
     assert refused.exit_code == 2 and "tau 0" in refused.output
+
+
+def test_news_lost_at_the_judge_or_before_the_gate_stays_in_the_denominator(tmp_path):
+    news = page("acme.example/news", 10, "Acme AI closes round", FUNDING, key="acme-1")
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    write = lambda name, items: (fixture / name).write_text(  # noqa: E731
+        "".join(i.model_dump_json() + "\n" for i in items), encoding="utf-8"
+    )
+    pages = [FILLER.model_copy(update={"key": "other"}), news, END]
+    write("pages.jsonl", pages)
+    positives = [("acme-funding", "acme-1"), ("acme-funding", "other")]  # never matches
+    write("labels.jsonl", [Label(monitor_id=m, page=p, label="positive") for m, p in positives])
+    config = fixed_config(rerank={"tau": 0}, eval={"dev_fraction": 0.99})
+    monitors = [ACME, QUAKE, ACME.model_copy(update={"monitor_id": "acme-2"})]
+    result = runner.replay(pages, monitors, config)
+    rundir.save(result, config, str(fixture), tmp_path / "run")
+    run = rundir.load(tmp_path / "run")
+    data = fit.collect(run)
+    assert data.news == 2 and fit.cuts(data.rows)[-1][1] == 1
+
+    run.alerts[:] = [a for a in run.alerts if a.path != "push"]  # the judge turned all down
+    data = fit.collect(run)
+    assert data.news == 2 and data.pull_found == 1 and fit.cuts(data.rows) == []

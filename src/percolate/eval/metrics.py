@@ -1,5 +1,6 @@
 """Recall, precision and latency from alerts and labels."""
 
+import math
 from collections import defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -150,3 +151,19 @@ def percentiles(values: Sequence[float]) -> tuple[float, float] | None:
         return None
     p50, p95 = np.percentile(values, [50, 95])
     return float(p50), float(p95)
+
+
+def upper_bound(hits: int, total: int, confidence: float) -> float:
+    """The largest share that would still give so few hits with probability 1 - confidence
+    (the exact one-sided binomial bound)."""
+
+    def at_most(share: float) -> float:
+        return sum(
+            math.comb(total, k) * share**k * (1 - share) ** (total - k) for k in range(hits + 1)
+        )
+
+    low, high = hits / total, 1.0
+    for _ in range(50):
+        middle = (low + high) / 2
+        low, high = (middle, high) if at_most(middle) > 1 - confidence else (low, middle)
+    return high
