@@ -25,7 +25,8 @@ LIMITS = (
     "Stories are grouped by a word-overlap stand-in, the same one on every path. Duplicate "
     "alerts are therefore not reported. It costs all paths about the same extra judge calls.",
     "Recall is pooled: it counts news that at least one path alerted on. News that all paths "
-    "missed is not in it, so the true recall of every path is lower. News that only the judge "
+    "missed is not in it, so the true recall of every path is lower. Ungated pull judges the most "
+    "pages and so finds nearly the whole pool by construction. News that only the judge "
     "turned down is estimated by the control pages below.",
     "The labels come from a language model that saw neither the path nor the judge's answer. "
     "It shares a vendor with the judge and may share its mistakes. No person has checked them.",
@@ -160,8 +161,8 @@ def gate_curve(
         if r.type != "candidate_scored" or r.path != "pull_gated" or r.monitor_id not in monitors:
             continue
         scores.append(r.score)
-        if story := stories.get((r.monitor_id, str(r.event_id))):
-            key = (r.monitor_id, story)
+        if story := stories.get((str(r.monitor_id), str(r.event_id))):
+            key = (str(r.monitor_id), story)
             best[key] = max(r.score, best.get(key, r.score))
     cuts = sorted(best.values(), reverse=True)
     return [(kept, sum(s >= cut for s in scores)) for kept, cut in enumerate(cuts, start=1)]
@@ -292,9 +293,9 @@ def _gate_section(result: Result, ablation: Result | None) -> list[str]:
         "## What a looser gate would cost",
         "",
         f"Pages that would go to the judge for the {len(result.view.shared)} monitors, by the "
-        "share of wanted stories that the gate keeps. A dash means that the similarity cut before the gate "
-        "already lost too many. This is read off the result itself: it shows the size of the "
-        "problem and must not be used to choose a threshold.",
+        "share of wanted stories that the gate keeps. A dash means that the similarity cut "
+        "before the gate already lost too many. This is read off the result "
+        "itself: it shows the size of the problem and must not be used to choose a threshold.",
         "",
         *_table(["Wanted stories kept", *(f"Gate: {name}" for name, _ in columns)], rows),
         "",
@@ -307,11 +308,16 @@ def caption(result: Result) -> str:
     stand_ins = f" Stand-ins: {', '.join(fakes)}." if fakes else ""
     fraction = view.sampling_fraction
     share = f", a {fraction:.1%} sample of the feed" if fraction < 1 else ""
+    samples = "".join(
+        f" {NAMES[path]} ran for {len(view.shared)} of them, so it has no cost here."
+        for path in sorted(view.sampled)
+    )
     return (
         f"Run `{run.name}` (config `{run.summary['config_hash'][:12]}`) on "
         f"`{run.summary['fixture']}`: {result.changes:,} page changes in {result.hours:.0f} hours "
         f"({result.changes / result.hours:,.0f} per hour{share}). {len(view.compared):,} "
-        f"push-type monitors. Pull searches every {run.config.pull.interval_minutes:g} minutes. "
+        f"push-type monitors.{samples} Pull searches every "
+        f"{run.config.pull.interval_minutes:g} minutes. "
         f"Gate: {run.config.rerank.scorer}, tau {run.config.rerank.tau:g}. Intervals are "
         f"{run.config.eval.confidence:.0%} bootstrap intervals over monitors.{stand_ins}"
     )
@@ -474,8 +480,8 @@ def _recall_panel(axis: Any, result: Result) -> None:
     axis.set_xlim(0, 1.02)
     axis.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0%", "25%", "50%", "75%", "100%"])
     shared = len(result.view.shared)
-    axis.set_xlabel(f"Share of pooled news alerted, {shared} monitors, with 95% interval")
-    _clean(axis, "Recall", "x")
+    axis.set_xlabel(f"Share alerted, {shared} monitors, with 95% interval")
+    _clean(axis, f"Recall of the {result.wanted} wanted stories that any path found", "x")
 
 
 def _latency_panel(axis: Any, result: Result) -> None:
