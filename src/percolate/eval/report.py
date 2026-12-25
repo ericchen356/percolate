@@ -208,9 +208,9 @@ def gate_curve(
     its score would keep and cost.
 
     Ungated pull judged nearly all pages of the shared monitors, so the cost of the pages that a
-    lower threshold adds is known there. The low estimate takes their mean cost for all
-    monitors. The high one corrects it by how much more a judged page costs today on all
-    monitors than on the shared ones.
+    lower threshold adds is known there. One estimate takes their mean cost for all
+    monitors. The other corrects it by how much more or less a page that passes today costs on
+    all monitors than on the shared ones.
     """
     news = {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted}
     scored = {
@@ -263,7 +263,9 @@ def _judge_costs(
     """What the judge cost for each page that reached it. A near-copy of a judged page is free."""
     costs: dict[tuple[str, str], float] = {}
     for r in records:
-        if r.path == path and r.type in ("judged", "judge_skipped"):
+        if r.path != path:
+            continue
+        if r.type == "judged" or (r.type == "judge_skipped" and r.reason == "near_copy"):
             key = (str(r.monitor_id), str(r.event_id))
             costs[key] = costs.get(key, 0.0) + cost_model.total_cost(r.ops, prices)
     return costs
@@ -445,10 +447,11 @@ def _gate_section(result: Result, ablation: Result | None) -> list[str]:
         f"share of wanted news that the gate keeps. Today {result.judged_now:,} pages pass. A "
         "dash means that the similarity cut before the gate already lost too many. The costs are "
         f"estimates for the first gate and all monitors, at {_per_1000(result.prices.search)}. "
-        "They price the added pages from what ungated pull paid the judge for them. The low end "
-        "takes that cost as it is. The high end raises it, because a page that passes today costs "
-        f"more on all monitors than on these {len(result.view.shared)}. This is read off the "
-        "result itself: it shows the size of the problem and must not be used to choose a "
+        "They price the added pages from what ungated pull paid the judge for those of the "
+        f"{len(result.view.shared)} monitors. One end takes that mean cost for all monitors. The "
+        "other corrects it by how much more or less a page that passes today costs on all "
+        "monitors than on these. The two ends are two methods, not an interval. This is read off "
+        "the result itself: it shows the size of the problem and must not be used to choose a "
         "threshold.",
         "",
         *_table(

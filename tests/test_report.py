@@ -8,7 +8,7 @@ import pytest
 from typer.testing import CliRunner
 from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 
-from percolate import rundir, runner
+from percolate import ledger, rundir, runner
 from percolate.cli import app
 from percolate.config import load_config
 from percolate.eval import blind, metrics, report
@@ -152,6 +152,14 @@ def test_the_gate_curve_counts_and_prices_the_pages_for_each_piece_of_news_kept(
     assert curve(records, {"m"}) == [(1, 2, (0, 0)), (2, 5, None)]  # nothing known of the rest
     # Three added pages. Ungated pull judged two of them, one twice, for $3 on average.
     records += [paid("e5", 1, "pull"), paid("e4", 2, "pull"), paid("e4", 3, "pull")]
+    # The third was put off by the cap, so its cost is not known.
+    shared = scored.model_dump(include=set(ledger.Base.model_fields) - {"type"})
+    late = {"event_id": "e1", "monitor_id": "m", "path": "pull", "ops": {}}
+    records.append(
+        ledger.JudgeSkipped.model_validate(
+            {**shared, **late, "reason": "over_cap", "copy_group": "e1"}
+        )
+    )
     assert curve(records, {"m"}) == [(1, 2, (0, 0)), (2, 5, (9, 9))]
     # Another monitor adds a page. Its page of today costs $15, so the mean is $7 against $3.
     records += [pair("e9", 9, "n"), pair("e2", 2, "n"), paid("e9", 15, "pull_gated", "n")]
