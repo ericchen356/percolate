@@ -4,8 +4,9 @@ Everything is computed from saved runs. The caption and the limits are part of t
 that no number leaves the repo without its dataset, scale and stand-ins.
 """
 
+import math
 import textwrap
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from percolate.rundir import Run
 
 NAMES = {"push": "Push", "pull_gated": "Gated pull", "pull": "Ungated pull"}
 NO_CE = "without the cross-encoder"
+KEPT_SHARES = (0.5, 0.75, 0.9, 0.95)
 
 # Each limit with the side it favours. The run's own numbers are not repeated here.
 LIMITS = (
@@ -27,7 +29,11 @@ LIMITS = (
     "turned down is estimated by the control pages below.",
     "The labels come from a language model that saw neither the path nor the judge's answer. "
     "It shares a vendor with the judge and may share its mistakes. No person has checked them.",
-    "The threshold was fitted on 19 monitors of the small fixture. Nothing was tuned on this run.",
+    "The threshold was fitted on 19 monitors of the small fixture, whose labels no person has "
+    "checked. Nothing was tuned on this run.",
+    "The costs hold at the recall shown. A gate that keeps more news sends more pages to the "
+    "judge on push and on gated pull alike, so both get dearer and the ratio between them "
+    "shrinks.",
     "Pages are cut to their first 60 words on every path.",
     "One search carries up to six query texts for the price of one. Favours pull.",
     "Embedding pull's document index is not charged in the chart. Favours pull. The table has a "
@@ -59,6 +65,8 @@ class Result:
     paths: dict[str, PathResult]
     versus: dict[str, metrics.Difference | None]  # recall of push minus the other path
     controls: tuple[int, int] | None  # wanted pages among the rejected ones that were labelled
+    curve: list[tuple[int, int]]  # wanted stories kept, and pages judged, at ever lower cuts
+    wanted: int
     changes: int
     hours: float
 
@@ -131,9 +139,32 @@ def collect(run: Run) -> Result:
             if scores and path != "push"
         },
         controls=(sum(rejected), len(rejected)) if rejected else None,
+        curve=gate_curve(run.records, labels or (), view.shared),
+        wanted=len({(x.monitor_id, x.story_id) for x in labels or () if x.alerted and x.wanted}),
         changes=max(s["events_ingested"] for s in run.summary["paths"].values()),
         hours=(end - start) / timedelta(hours=1),
     )
+
+
+def gate_curve(
+    records: Sequence[ledger.LedgerRecord],
+    labels: Sequence[blind.BlindLabel],
+    monitors: Collection[str],
+) -> list[tuple[int, int]]:
+    """For each wanted story that the gate scored, in order of score: how many of them a cut
+    at its score keeps, and how many pages of all these monitors would go to the judge."""
+    stories = {(x.monitor_id, x.event_id): x.story_id for x in labels if x.alerted and x.wanted}
+    scores: list[float] = []
+    best: dict[tuple[str, str], float] = {}
+    for r in records:
+        if r.type != "candidate_scored" or r.path != "pull_gated" or r.monitor_id not in monitors:
+            continue
+        scores.append(r.score)
+        if story := stories.get((r.monitor_id, str(r.event_id))):
+            key = (r.monitor_id, story)
+            best[key] = max(r.score, best.get(key, r.score))
+    cuts = sorted(best.values(), reverse=True)
+    return [(kept, sum(s >= cut for s in scores)) for kept, cut in enumerate(cuts, start=1)]
 
 
 def markdown(result: Result, ablation: Result | None, chart: str) -> str:
@@ -216,6 +247,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
             f"({wanted / asked:.0%}).",
             "",
         ]
+    lines += _gate_section(result, ablation)
     lines += [
         "## Cost by search price",
         "",
@@ -242,6 +274,31 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _gate_section(result: Result, ablation: Result | None) -> list[str]:
+    """How recall depends on the gate, which push and gated pull share."""
+    if not result.curve:
+        return []
+    columns = [(result.run.config.rerank.scorer, result)]
+    if ablation is not None:
+        columns.append((ablation.run.config.rerank.scorer, ablation))
+    rows = []
+    for share in KEPT_SHARES:
+        need = math.ceil(share * result.wanted)
+        cells = [next((f"{n:,}" for kept, n in r.curve if kept >= need), "-") for _, r in columns]
+        rows.append([f"{share:.0%} ({need} of {result.wanted})", *cells])
+    return [
+        "## What a looser gate would cost",
+        "",
+        f"Pages that would go to the judge for the {len(result.view.shared)} monitors, by the "
+        "share of wanted stories that the gate keeps. A dash means that the similarity cut before the gate "
+        "already lost too many. This is read off the result itself: it shows the size of the "
+        "problem and must not be used to choose a threshold.",
+        "",
+        *_table(["Wanted stories kept", *(f"Gate: {name}" for name, _ in columns)], rows),
+        "",
+    ]
 
 
 def caption(result: Result) -> str:

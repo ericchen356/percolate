@@ -7,6 +7,9 @@ embed:
 rerank:
   device: cuda               # about 300,000 pairs: 5 minutes, against 2 hours on the CPU
 
+match:
+  top_k: 2000                # no stop: gated pull has none, and must not pay for more pairs
+
 pull:
   ungated_sample: 100        # a recall reference; all 2,000 would cost about $230 (D-029)
 

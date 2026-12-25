@@ -266,8 +266,15 @@ def judge(
 def judge_and_events(
     pages: Sequence[PageVersion], config: Config
 ) -> tuple[Judge, dict[str, IngestedEvent]]:
-    """The judge and all change events, without loading the embedding model."""
-    fast = config.components.model_copy(update={"embedder": "fake", "doc_index": "fake"})
+    """The judge and all change events, without loading a model."""
+    fast = config.components.model_copy(
+        update={
+            "embedder": "fake",
+            "doc_index": "fake",
+            "reranker": "fake",
+            "calibrator": "fake",
+        }
+    )
     config = config.model_copy(update={"components": fast})
     parts = build_components(config, build_stopwatch(config))
     items = ingest_all(pages, config, parts)

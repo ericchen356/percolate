@@ -92,6 +92,26 @@ def test_a_story_is_one_piece_of_news_and_controls_are_not_scored():
     assert scores.recall.total == 1
 
 
+def test_the_gate_curve_counts_the_pages_judged_for_each_story_kept(run):
+    [scored, *_] = [r for r in run.records if r.type == "candidate_scored"]
+
+    def pair(event, score):
+        fields = {"event_id": event, "monitor_id": "m", "path": "pull_gated", "score": score}
+        return scored.model_copy(update=fields)
+
+    def wanted(event, story, value=True):
+        fields = {"monitor_id": "m", "event_id": event, "story_id": story, "reason": ""}
+        return blind.BlindLabel(**fields, alerted=True, wanted=value)
+
+    records = [pair(f"e{score}", score) for score in (9, 8, 5, 4, 1)]
+    labels = [wanted("e8", "a"), wanted("e4", "a"), wanted("e1", "b"), wanted("e9", "c", False)]
+    labels.append(wanted("unseen", "d"))  # cut before the gate, so no cut keeps it
+    assert report.gate_curve(records, labels, {"m"}) == [(1, 2), (2, 5)]
+    # A monitor without any wanted page still costs judge calls.
+    silent = pair("e9", 9).model_copy(update={"monitor_id": "silent"})
+    assert report.gate_curve([*records, silent], labels, {"m", "silent"}) == [(1, 3), (2, 6)]
+
+
 def test_the_report_agrees_with_the_run_and_states_its_scope(run):
     blind.save(labelled(run), run.folder)
     result = report.collect(run)
