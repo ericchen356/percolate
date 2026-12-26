@@ -30,3 +30,36 @@ Changed after the cross-encoder had read the pages between 0.79 and 0.80, and be
 | 2 | Fit similarity cut and threshold together | `check.sh`; the artifact's tau equals the config's | none |
 | 3 | New reference monitors, one look | Invariants, verifier, reviewer, eval-auditor | $5 to $10 |
 | 4 | The large run on 1,900 monitors with the final gate | Same, and the chart | about $9 |
+
+## Slice 1: what lies below 0.80
+
+Run `news48_fit_wide` (`configs/fit_news.yaml` and `configs/fit_below_cut.yaml`): every page from 0.79 with a score of 0.75 or more was judged. $1.94 for the judge, $0.76 for the labels.
+
+- 452 alerts instead of 379, and 192 pieces of news instead of 163. **21 of them (11%) have their best page below 0.80.** The other 8 come from the labeller, which groups the same pages a little differently when more pages are in the list. So a count of news has an error of a few percent from the grouping alone.
+- 7 of the 21 belong to one monitor about travelling heads of state.
+
+Random samples of what that run left out (`scripts/sample_below_cut.py`, $1.30):
+
+| Pages | Judged, of about | Wanted | Estimate for all |
+|---|---|---|---|
+| 0.79 to 0.80 and above, score below 0.75 | 2,000 of 21,505 | 1, about known news | 11 pages |
+| 0.78 to 0.79, score 0.75 and above | 1,441 of 12,949 | 5, of which 4 about known news | 45 pages, 9 new pieces |
+| 0.77 to 0.78 | 1,103 of 18,830 | 0 | 0 (95% bound: 51 pages) |
+| 0.70 to 0.77 | 2,321 of 275,437 | 0 | 0 |
+
+About 9 more pieces between 0.78 and 0.79 are 4.7% of the news, below the 5% of rule 4, so a cut under 0.79 is not considered. The estimate rests on one page. Whether a page is about known news was read off its title and the list of news of its monitor.
+
+## Slice 2: the new gate
+
+- With the cut at 0.80, no threshold keeps 95% of the 192 pieces. With 0.79, tau 0.005 keeps 186 and passes 8,085 of 39,342 pages. With each monitor left out in turn: 182 pieces (94.8%), 7,639 pages.
+- The judge costs $2.51 for these 250 monitors and 48 hours, against $1.81 for the gate before. Reading the pairs costs $0.07.
+- Counting the 9 pieces that are probably below the cut, the gate keeps about 93% and not 97%.
+- Other ways to combine the scores of query, example and similarity were tried, with the monitors split in ten parts. The best needed 7% fewer pages by news. That is no clear gain, so the higher score still counts alone.
+- The gate on the similarity alone could not be fitted again, because this run chose its pages by the cross-encoder. It keeps its old cut of 0.80.
+
+## The new reference, fixed before any run on it
+
+1. **Monitors.** 200, drawn by `scripts/draw_reference.py` from the 1,550 push-type monitors in neither set, and listed in `configs/reference_monitors.txt`.
+2. **Pool.** Push with a loose gate (`configs/pool.yaml`): the judge reads every page from 0.78 with a score of 0.75 or more, which is wider than the gate on both counts. News that push or gated pull finds is added. Ungated pull would cost $24 on 200 monitors. On the old reference it had 39,215 pages below 0.79 judged without one alert.
+3. **Large run.** 1,000 monitors instead of 1,900, because the judge now costs about 1 cent per monitor: the new and the old reference, the fitting monitors and 450 others. Costs grow with the number of monitors on both paths, except push's embedding.
+4. **Pass mark.** Push keeps at least 95% of the pool. The interval is reported next to it. Nothing changes after the look.

@@ -1,5 +1,7 @@
 # Overlay for the ablation: push and gated pull decide on the E5 similarity alone. Both paths
 # change together, so the comparison between them stays fair (D-013).
+match:
+  min_score: 0.80            # its curve was fitted for this cut; at 0.79 no run judged every page
 rerank:
   scorer: similarity
   calibration: configs/calibration/similarity.json

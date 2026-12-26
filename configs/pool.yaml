@@ -1,0 +1,8 @@
+# Overlay on configs/fit_news.yaml: push with a looser gate than the real one, on the monitors
+# that recall is scored on. What it finds is the pool for `percolate report --pool`.
+rerank:
+  tau: 0.75                  # the raw score, because the calibrator is a fake
+match:
+  min_score: 0.78
+judge:
+  max_spend_usd: 7.5         # part of the total of $53 (docs/plans/recall.md)

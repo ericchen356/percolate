@@ -36,7 +36,7 @@ embed:
 
 match:
   top_k: 500                 # a stop for pages that match every monitor; min_score is the cut (D-031)
-  min_score: 0.80            # keeps every dev positive and 2.3% of the pairs; 0.82 loses the first
+  min_score: 0.79            # lets 1.6% of the pairs through; 0.80 lost 11% of the news (D-034)
 
 rerank:                      # the gate of push and gated pull
   scorer: cross_encoder      # cross_encoder | similarity (E5 alone, to measure what the first adds)
@@ -49,7 +49,7 @@ rerank:                      # the gate of push and gated pull
   batch_size: 64
   calibration: configs/calibration/cross_encoder.json  # written by `percolate calibrate`
   recall_target: 0.95        # share of the news found without a gate that tau must keep (D-027, D-033)
-  tau: 0.0237                # from `percolate calibrate` on 250 news monitors; keeps 155 of 163 pieces of news
+  tau: 0.005                 # from `percolate calibrate` on 250 news monitors; keeps 186 of 192 pieces of news
 
 stories:
   window_hours: 48

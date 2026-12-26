@@ -144,8 +144,9 @@ def test_a_news_run_is_fitted_on_its_blind_labels(tmp_path):
     with pytest.raises(ValueError, match="have no label"):
         fit.collect(run)
 
-    reference = (ROOT / config.eval.reference).read_text(encoding="utf-8").splitlines()[1:]
-    assert len(reference) == 100
+    reference = (ROOT / config.eval.reference).read_text(encoding="utf-8").splitlines()
+    reference = [line for line in reference if not line.startswith("#")]
+    assert len(set(reference)) == len(reference) == 300
     monitors[1] = QUAKE.model_copy(update={"monitor_id": reference[0]})
     with pytest.raises(ValueError, match="1 monitors of the recall reference"):
         fit.collect(saved(["push"], "leaked"))

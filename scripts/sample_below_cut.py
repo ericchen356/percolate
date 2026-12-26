@@ -20,7 +20,7 @@ from percolate.eval import blind
 from percolate.stream.replay import load_monitors, load_pages
 from percolate.types import JudgeRequest
 
-BANDS = (0.70, 0.75, 0.76, 0.77, 0.78)  # below the run's cut; what is under the first is not sampled
+BANDS = (0.70, 0.75, 0.76, 0.77, 0.78)  # nothing under the first is sampled
 
 
 def main() -> None:
