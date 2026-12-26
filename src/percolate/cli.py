@@ -48,6 +48,7 @@ class PathChoice(StrEnum):
     pull = "pull"
     pull_gated = "pull_gated"
     both = "both"
+    gated = "gated"
 
 
 CHOICES: dict[PathChoice, tuple[PathName, ...]] = {
@@ -55,6 +56,7 @@ CHOICES: dict[PathChoice, tuple[PathName, ...]] = {
     PathChoice.pull: ("pull",),
     PathChoice.pull_gated: ("pull_gated",),
     PathChoice.both: runner.ALL_PATHS,
+    PathChoice.gated: ("push", "pull_gated"),
 }
 
 
@@ -90,9 +92,9 @@ def _fixture(relative: Path) -> Path:
 @app.command()
 def replay(
     fixture: Annotated[str, typer.Option(help="Folder under paths.fixtures.")] = "tiny",
-    path: Annotated[PathChoice, typer.Option(help="both = push, pull and pull_gated.")] = (
-        PathChoice.both
-    ),
+    path: Annotated[
+        PathChoice, typer.Option(help="both = all three, gated = push and pull_gated.")
+    ] = (PathChoice.both),
     out: Annotated[Path, typer.Option(help="Run directory to write.")] = Path("runs/dev"),
     config_file: Annotated[Path, typer.Option("--config")] = DEFAULT_CONFIG,
     overlay: Annotated[

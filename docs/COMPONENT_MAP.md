@@ -155,11 +155,11 @@ Only the story clusterer still has no real implementation: every path uses the w
 
 ## src/percolate/push/rerank.py, calibrate.py
 - Role: cross-encoder scores, and the fitted curve that turns a score into a probability
-- Run alone: `percolate calibrate <run> [--scorer similarity] [--write]` fits it (`eval/fit.py`)
+- Run alone: `percolate calibrate <run> [--scorer similarity] [--min-score 0.79] [--write]` fits it, for the run's similarity cut or a stricter one, (`eval/fit.py`)
 - Config keys: `rerank`
 - Ledger events: none (the gate logs)
 - Tests: `test_rerank.py`, `test_fit.py`; `uv run pytest -m live tests/test_rerank.py` loads the real model
-- Traps: The model returns raw logits. An artifact in `configs/calibration/` is refused if model, revision, scorer, `prompt`, `reads` or `min_score` differ from the config. The current one was fitted on `runs/news48_fit_gte32` (`configs/fit_news.yaml`, tau 0) with its blind labels (D-033). Never fit on held-out monitors or on the 100 reference monitors: `calibrate` and `rankers` refuse those in `configs/reference_monitors.txt`, and `report` refuses a threshold that was fitted on a monitor it scores. Do not use `dtype: bfloat16` for a gate: its scores depend on the batch.
+- Traps: The model returns raw logits. An artifact in `configs/calibration/` is refused if model, revision, scorer, `prompt`, `reads` or `min_score` differ from the config. The current one was fitted on `runs/news48_fit_wide` (`configs/fit_news.yaml` and `configs/fit_below_cut.yaml`) with its blind labels (D-034). That run left out pages below a raw score of 0.75, so it cannot fit the similarity scorer or compare rankers. Never fit on held-out monitors or on the 300 reference monitors: `calibrate` and `rankers` refuse those in `configs/reference_monitors.txt`, and `report` refuses a threshold that was fitted on a monitor it scores. Do not use `dtype: bfloat16` for a gate: its scores depend on the batch.
 - Status: real
 
 ## src/percolate/push/store.py
@@ -247,11 +247,11 @@ Only the story clusterer still has no real implementation: every path uses the w
 
 ## src/percolate/eval/blind.py, report.py
 - Role: labels alerts with a stronger model that does not see the path; writes the E1 table and chart
-- Run alone: `percolate blind-label <run>...`, `percolate report <run> [--ablation <run>] [--out <folder>]`
+- Run alone: `percolate blind-label <run>...`, `percolate report <run> [--pool <loose push run>] [--ablation <run>] [--out <folder>]`
 - Config keys: `eval.blind`, `prices.search_sweep`
 - Ledger events: none
 - Tests: `test_report.py`
-- Traps: Recall is pooled over the alerts of all paths, so it is an upper bound. Label all runs of one comparison in one call, or their pools differ. The limits in `report.LIMITS` are part of the result: update them with the pipeline.
+- Traps: Recall is pooled over the alerts of all paths, so it is an upper bound. With `--pool` it covers the monitors of that run, made with `configs/pool.yaml`, and counts its news too (D-034). Label all runs of one comparison in one call, or their pools differ. The limits in `report.LIMITS` are part of the result: update them with the pipeline.
 - Status: real
 
 ## configs/slice.yaml, scripts/make_news_slice.py
