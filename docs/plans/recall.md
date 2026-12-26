@@ -17,6 +17,11 @@ Known before the start: of the 163 pieces of news on the 250 fitting monitors, 3
 5. **New reference.** Fresh monitors, drawn by a seeded hash from those that are neither in the old reference nor in the fitting set. Their size is fixed before they are run.
 6. **One look.** The gate is committed first, then scored once on the new reference. The old reference is reported next to it, and marked as seen before.
 
+Changed after the cross-encoder had read the pages between 0.79 and 0.80, and before any of them was judged:
+
+- **Rule 2 now judges every page only between 0.79 and 0.80.** About 8,000 pages per step of 0.01 score 0.75 or more, so the whole range down to 0.77 would cost about $11. From 0.70 to 0.79, random pages are read, and those that score 0.75 or more are judged. The cut in rule 4 is then chosen from 0.80 and 0.79, and a lower one is only considered if the samples show at least 5% of the news there.
+- What supports this: ungated pull had 39,215 pages below 0.79 judged for the 100 old reference monitors, and none became an alert. Between 0.79 and 0.80 it was 1 of 6,632.
+
 ## Slices
 
 | # | Slice | Check | Spend |

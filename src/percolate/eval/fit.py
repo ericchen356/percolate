@@ -11,7 +11,8 @@ from typing import NamedTuple
 
 import numpy as np
 
-from percolate.eval import blind, metrics
+from percolate import ledger
+from percolate.eval import blind, cost_model, metrics
 from percolate.eval.compare import View
 from percolate.eval.labels import load_labels
 from percolate.eval.split import load_split
@@ -39,18 +40,20 @@ class Data(NamedTuple):
     dev: set[str]
     news: int  # labelled pieces of news of these monitors
     pull_found: int  # of those, alerted by ungated pull
+    judge_usd: float = 0.0  # per page judged, on average
+    read_usd: float = 0.0  # per page that the cross-encoder reads
 
 
 def collect(run: Run) -> Data:
     """The dev pairs that reached the gate on the push path."""
     config = run.config
-    if config.rerank.tau > 0:
-        raise ValueError("calibrate needs a run made with rerank.tau 0, or it misses pairs")
     blind.refuse_reference(run)
     view = View(run)
     labels = load_labels(view.fixture)
     if labels is None:
         return _from_blind_labels(run, view)
+    if config.rerank.tau > 0:
+        raise ValueError("calibrate needs a run made with rerank.tau 0, or it misses pairs")
     if not {"push", "pull"} <= set(view.paths) or view.sampled:
         raise ValueError("calibrate needs a run of push and of ungated pull on all monitors")
     split = load_split(view.fixture, view.types, config.eval.dev_fraction, config.seed)
@@ -84,9 +87,10 @@ def collect(run: Run) -> Data:
 def _from_blind_labels(run: Run, view: View) -> Data:
     """A news run has no ground truth, so the blind labels of its alerts stand in. All its
     monitors are for fitting, and none may be in the recall reference. News is counted against
-    what push found without a gate, so news below the similarity cut is not in it. A later page
-    about news already told is not labelled and counts as negative."""
-    news = blind.news_for_choosing(run)
+    all that the run found, so news below the run's own similarity cut is not in it. A later page
+    about news already told is not labelled and counts as negative, and so does a page that the
+    run did not judge because it scored below a prefilter."""
+    news = blind.news_for_choosing(run, prefiltered=run.config.rerank.scorer == "cross_encoder")
     if not news:
         raise ValueError(f"no wanted news in {run.folder}")
     rows = [
@@ -94,15 +98,30 @@ def _from_blind_labels(run: Run, view: View) -> Data:
         for monitor, event, value in _scored(run, view.compared)
         for name in [news.get((monitor, event))]
     ]
-    found = len(_units(rows, view.compared))
-    return Data(rows, view.compared, found, found)
+    found = len({(monitor, name) for (monitor, _), name in news.items()})
+    ops = ledger.count_ops(run.records, charged=True)
+    costs = cost_model.cost_by_operation(ops, run.config.prices)
+    tokens = (ledger.JUDGE_IN, ledger.JUDGE_OUT)
+    judge = sum(usd for op, usd in costs.items() if op.startswith(tokens))
+    read = sum(r.type == "candidate_scored" for r in run.records)
+    return Data(
+        rows,
+        view.compared,
+        found,
+        found,
+        judge_usd=judge / ops[ledger.JUDGE_CALL],
+        read_usd=costs.get(ledger.CE_PAIR, 0.0) / read,
+    )
 
 
 def _scored(run: Run, monitors: Collection[str]) -> Iterator[tuple[str, str, float]]:
-    """Monitor, event and raw score of every pair that push brought to the gate."""
+    """Monitor, event and raw score of every pair that push brought to the gate, or would have
+    brought with the similarity cut in the config."""
     similarity = run.config.rerank.scorer == "similarity"
     for r in run.records:
         if r.type == "candidate_scored" and r.path == "push" and r.monitor_id in monitors:
+            if r.similarity < run.config.match.min_score:
+                continue
             yield str(r.monitor_id), str(r.event_id), r.similarity if similarity else r.score
 
 
@@ -204,6 +223,10 @@ def report(data: Data, fitted: Calibration, recall_target: float) -> str:
     for cut in cuts(data.rows)[-8:]:
         mark = "  <- chosen" if cut.score == fitted.cut else ""
         lines.append(f"  {cut.score:>9.3f}   {cut.kept:>9}   {cut.judged:>12}{mark}")
+    costs = []
+    if data.judge_usd:
+        read, judge = len(data.rows) * data.read_usd, int(facts["pairs_judged"]) * data.judge_usd
+        costs = [f"cost ${read + judge:.2f}: ${read:.2f} to read the pairs, ${judge:.2f} to judge"]
     return "\n".join(
         [
             *lines,
@@ -211,5 +234,6 @@ def report(data: Data, fitted: Calibration, recall_target: float) -> str:
             f"tau {fitted.tau}: keeps {facts['news_kept']} pieces of news and judges "
             f"{facts['pairs_judged']} pairs",
             f"with each monitor left out in turn: {kept} pieces of news, {judged} pairs",
+            *costs,
         ]
     )

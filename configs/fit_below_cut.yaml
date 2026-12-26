@@ -1,0 +1,8 @@
+# Overlay on configs/fit_news.yaml: the same monitors, with pages below the similarity cut of 0.80.
+# To judge them all would cost about $5, so pages that the cross-encoder scores low are left out.
+rerank:
+  tau: 0.75                  # the raw score, because the calibrator is a fake; news starts at 0.75
+match:
+  min_score: 0.79
+judge:
+  max_spend_usd: 5           # part of the total of $53 (docs/plans/recall.md)

@@ -189,3 +189,47 @@ def test_news_lost_at_the_judge_or_before_the_gate_stays_in_the_denominator(tmp_
     run.alerts[:] = [a for a in run.alerts if a.path != "push"]  # the judge turned all down
     data = fit.collect(run)
     assert data.news == 2 and data.pull_found == 1 and fit.cuts(data.rows) == []
+
+
+def test_a_prefiltered_run_is_fitted_for_a_choice_of_similarity_cuts(tmp_path):
+    news = page("acme.example/news", 10, "Acme AI closes round", FUNDING, key="acme-1")
+    monitors = [ACME, QUAKE]
+
+    def saved(calibrator, tau):
+        config = fixed_config(
+            rerank={"tau": tau}, match={"min_score": -1.0}, components={"calibrator": calibrator}
+        )
+        result = runner.replay([FILLER, news, END], monitors, config, ["push"])
+        rundir.save(result, config, str(tmp_path), tmp_path / "run")
+        run = rundir.load(tmp_path / "run")
+        chosen = blind.pairs([run], {m.monitor_id for m in monitors}, 0, seed=1)
+        blind.save(
+            [
+                blind.BlindLabel(**p._asdict(), wanted=True, reason="", news=p.event_id)
+                for p in chosen
+            ],
+            run.folder,
+        )
+        return run
+
+    run = saved("fake", 0.01)
+    data = fit.collect(run)
+    assert data.news > 0 and data.judge_usd > 0
+    with pytest.raises(ValueError, match="tau 0"):
+        blind.news_for_choosing(run)  # comparing rankers needs every page judged
+
+    scored = {r.similarity for r in run.records if r.type == "candidate_scored"}
+    middle = str(sorted(scored)[len(scored) // 2])
+    command = ["calibrate", str(run.folder), "--min-score", "-1", "--min-score", middle]
+    shown = CliRunner().invoke(app, command)
+    assert shown.exit_code == 0, shown.output
+    assert "min_score -1" in shown.stdout and "to read the pairs" in shown.stdout
+    fewer = run.config.model_copy(
+        update={"match": run.config.match.model_copy(update={"min_score": float(middle)})}
+    )
+    part = fit.collect(rundir.Run(run.folder, run.alerts, run.records, run.summary, fewer))
+    assert len(part.rows) < len(data.rows) and part.news == data.news
+
+    for wrong in (["--min-score", "-2"], ["--min-score", "-1", "--min-score", "0", "--write"]):
+        refused = CliRunner().invoke(app, ["calibrate", str(run.folder), *wrong])
+        assert refused.exit_code == 2 and "one cut to write" in refused.output

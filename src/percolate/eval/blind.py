@@ -275,15 +275,19 @@ def refuse_reference(run: Run) -> None:
         raise ValueError(f"{len(leaked)} monitors of the recall reference are in {run.folder}")
 
 
-def news_for_choosing(run: Run) -> dict[tuple[str, str], str]:
+def news_for_choosing(run: Run, *, prefiltered: bool = False) -> dict[tuple[str, str], str]:
     """The piece of wanted news behind each alerted page, for work that chooses something.
 
     Refuses the monitors of the recall reference, runs with pull, and labels of other alerts.
+    The judge must have read every page above the similarity cut. With `prefiltered` it may have
+    left out pages below a raw score: then tau is that score, because the fake calibrator hands
+    scores from 0 to 1 on as they are. Such a run cannot be used to compare rankers.
     """
     labels = load(run.folder)
     if labels is None:
         raise ValueError(f"no blind labels in {run.folder}, run `percolate blind-label`")
-    if run.config.rerank.tau > 0:
+    raw = prefiltered and run.config.components.calibrator == "fake"
+    if run.config.rerank.tau > 0 and not raw:
         raise ValueError("needs a run made with rerank.tau 0, or the judge did not read all pages")
     if list(run.summary["paths"]) != ["push"]:
         raise ValueError("needs a run of push alone")

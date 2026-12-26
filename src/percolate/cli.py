@@ -186,6 +186,10 @@ def calibrate(
     scorer: Annotated[
         str, typer.Option(help="Fit the gate for this scorer: cross_encoder or similarity.")
     ] = "cross_encoder",
+    min_score: Annotated[
+        list[float] | None,
+        typer.Option(help="Fit for this similarity cut, at or above the run's. Can be repeated."),
+    ] = None,
     write: Annotated[
         bool, typer.Option("--write", help="Write the curve to configs/calibration/.")
     ] = False,
@@ -197,15 +201,25 @@ def calibrate(
         typer.echo(f"{run} holds no cross-encoder scores", err=True)
         raise typer.Exit(2)
     rerank = config.rerank.model_copy(update={"scorer": scorer})
-    loaded = replace(loaded, config=config.model_copy(update={"rerank": rerank}))
     target = config.rerank.recall_target
-    try:
-        data = fitting.collect(loaded)
-        fitted = fitting.fit(data, loaded, target)
-    except ValueError as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(2) from None
-    typer.echo(fitting.report(data, fitted, target))
+    cuts = min_score or [config.match.min_score]
+    if min(cuts) < config.match.min_score or (write and len(cuts) > 1):
+        typer.echo(f"one cut to write, none below {config.match.min_score:g} of the run", err=True)
+        raise typer.Exit(2)
+    for cut in cuts:
+        match = config.match.model_copy(update={"min_score": cut})
+        chosen = replace(
+            loaded, config=config.model_copy(update={"rerank": rerank, "match": match})
+        )
+        try:
+            data = fitting.collect(chosen)
+            fitted = fitting.fit(data, chosen, target)
+        except ValueError as error:
+            typer.echo(f"min_score {cut:g}: {error}", err=True)
+            if len(cuts) > 1:
+                continue  # a strict similarity cut may lose too much news for the target
+            raise typer.Exit(2) from None
+        typer.echo(fitting.report(data, fitted, target) + "\n")
     if write:
         path = ROOT / config.rerank.calibration.parent / f"{scorer}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
