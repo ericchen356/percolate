@@ -237,7 +237,9 @@ def report(data: Data, fitted: Calibration, recall_target: float) -> str:
         mark = "  <- chosen" if cut.score == fitted.cut else ""
         lines.append(f"  {cut.score:>9.3f}   {cut.kept:>9}   {cut.judged:>12}{mark}")
     costs = []
-    judge = sum(row.judge_usd for row in data.rows if row.score >= fitted.cut)
+    # The pages that pass tau, which are a few more than those above the cut.
+    passing = np.interp([r.score for r in data.rows], fitted.scores, fitted.probabilities)
+    judge = sum(r.judge_usd for r, p in zip(data.rows, passing, strict=True) if p >= fitted.tau)
     if judge:
         read = len(data.rows) * data.read_usd
         costs = [f"cost ${read + judge:.2f}: ${read:.2f} to read the pairs, ${judge:.2f} to judge"]

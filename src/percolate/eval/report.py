@@ -25,9 +25,9 @@ POOL = "pool"  # stands among the paths for the run that recall is counted again
 
 # Each limit with the side it favours. The run's own numbers are not repeated here.
 LIMITS = (
-    "Stories are grouped by a word-overlap stand-in, the same one on every path. Duplicate "
-    "alerts are therefore not reported. It splits some events, which costs all paths about the "
-    "same extra judge calls. Recall does not use these groups: the labeller grouped the wanted "
+    "Stories are grouped by a word-overlap stand-in, the same one on every path. It "
+    "splits most events, so monitors get the same news more than once and all paths pay for about "
+    "the same extra judge calls. Recall does not use these groups: the labeller grouped the wanted "
     "pages by event.",
     "Recall is pooled: it counts news that at least one path alerted on. News that all paths "
     "missed is not in it, so the true recall of every path is lower. The control pages bound the "
@@ -562,7 +562,7 @@ def _unread(result: Result) -> str:
         for r in result.pool.records
     )
     tau = result.pool.config.rerank.tau
-    return f", or about the {left:,} pages that scored below {tau:g} and that no judge read"
+    return f", or about the {left:,} pages that scored below {tau:g} and were not judged"
 
 
 def _gate_section(result: Result, ablation: Result | None) -> list[str]:

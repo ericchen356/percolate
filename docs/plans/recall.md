@@ -53,7 +53,7 @@ About 9 more pieces between 0.78 and 0.79 are 4.7% of the news, below the 5% of 
 ## Slice 2: the new gate
 
 - With the cut at 0.80, no threshold keeps 95% of the 192 pieces. With 0.79, tau 0.005 keeps 186 and passes 8,085 of 39,342 pages. With each monitor left out in turn: 182 pieces (94.8%), 7,639 pages.
-- The judge costs $2.96 for these 250 monitors and 48 hours, summed over the recorded calls, against $1.81 for the gate before. Reading the pairs costs $0.07.
+- The judge costs $3.08 for these 250 monitors and 48 hours, summed over the recorded calls, against $1.81 for the gate before. Reading the pairs costs $0.07.
 - Counting the 9 pieces that are probably below the cut, the gate keeps about 93% and not 97%.
 - Other ways to combine the scores of query, example and similarity were tried, with the monitors split in ten parts. The best needed 7% fewer pages by news. That is no clear gain, so the higher score still counts alone.
 - The gate on the similarity alone could not be fitted again, because this run chose its pages by the cross-encoder. It keeps its old cut of 0.80.
@@ -72,7 +72,7 @@ The gate was committed (`8320943`) before it ran on the new monitors, and before
 - **Push and gated pull find 86 of 92 pieces of news, 0.93 [0.88, 0.98]. The target of 95% is missed by two pieces.** The interval includes 95%. The fit had predicted about 93%.
 - Of the six misses, three are below the similarity cut (0.785 to 0.789, with high cross-encoder scores of 1.75 to 2.03) and three below the threshold.
 - Precision is 141 of 167 (0.84 [0.75, 0.92]). **55 of these 141 alerts repeat news that the monitor already had**, by the labeller's grouping.
-- The judge turned down 25,267 pages of these monitors on stories without an alert. The labeller read 100 and wanted none. No judge read the 49,928 pages from 0.78 that scored below 0.75. In the sample of the fitting monitors, 1 of 2,000 such pages from 0.79 was wanted, which would be about 25 pages here (95% range 1 to 139), some about known news.
+- The judge turned down 25,267 pages of these monitors on stories without an alert. The labeller read 100 and wanted none. In these runs no judge read the 49,928 pages from 0.78 that scored below 0.75. In the sample of the fitting monitors, 1 of 2,000 such pages from 0.79 was wanted, which would be about 25 pages here (95% range 1 to 139), some about known news.
 - On the first reference, whose misses were known, push now finds 15 of 16. All its alerts already had labels.
 - On the 350 monitors of the run before, the judge costs $3.74 instead of $2.11, and push sends 456 alerts instead of 372.
 - 1,000 monitors cost $10.6 with push and $34.5 with gated pull at $0.50 per 1,000 searches, and $113 against $137 at the full change rate. The judge is 97% of push's cost.

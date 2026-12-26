@@ -3,7 +3,7 @@
 - **Milestone:** M2 Push path and E1. Plans with all results: `docs/plans/M2.md`, `docs/plans/ranker.md`, `docs/plans/recall.md`. M0 and M1 are closed.
 - **Done:** pull fixes `79bc82c`; monitor index, cross-encoder, calibrator, stored results `5235122`; fit on dev monitors `6c5b8df`, `35e3f2c`; blind labels and report `154eace`, `a7fe9e3`; no limit of 50 monitors per change `4c042e4`; first result `2d63f67`, corrected `4368e7a`, `3fb5d33`. All on `main`. Pushed only up to `53daac4`.
 - **Result:** `docs/results/README.md`. Push finds 86 of the 92 pieces of news on 200 fresh monitors, 0.93 [0.88, 0.98] (D-034, `docs/plans/recall.md`). The target of 95% is **narrowly missed**. It is an upper estimate, because the pool uses the gate's models. Gated pull finds the same. Precision 0.84, but 55 of the 141 correct alerts repeat news already sent. A model wrote the labels, and no person has checked them. Push alerts in 1.8 s at the median, hourly pull in 31 min. 1,000 monitors and 48 hours cost $10.6 against $34.5 for gated pull at the assumed $0.50 per 1,000 searches, on 9.3% of the feed, and $113 against $137 at the full rate (D-030). At the measured compute of a search both cost the same (D-032).
-- **In progress:** nothing.
+- **In progress:** nothing. Reviewer and verifier pass on `e6df96d`, eval-auditor on `f691e8e`. Afterwards only their small remarks were taken in, covered by `check.sh`.
 - **Next:**
   1. Story clustering, planned in `docs/plans/stories.md` and waiting for Eric's approval. The stand-in put 1 of 907 pairs of alerts about the same event into one story.
   2. The judge is 97% of push's cost. A cheaper step before it would lower the cost of both paths more than another change of the gate.

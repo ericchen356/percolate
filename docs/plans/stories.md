@@ -10,7 +10,7 @@ A monitor is told once about an event, and again only when there is something ne
 
 The word-overlap stand-in hardly works on news. On the 250 fitting monitors (`runs/news48_fit_wide`), the blind labels hold 907 pairs of alerted pages about the same event, and the stand-in put **one** of them into one story. 377 correct alerts tell 192 pieces of news. The facts already sent are looked up by story, so the judge never learns that the user knows the event.
 
-Pairs of pages that alerted are a skewed sample: a pair that the stand-in did join often gives one alert only. So the 1 of 907 is a lower bound.
+Pairs of pages that alerted are a skewed sample: a pair that the stand-in did join often gives one alert only. So the 1 of 907 is a lower bound. Four monitors hold 713 of the 907 pairs, and the one about travelling heads of state holds 259.
 
 First look at the signal, on 3,906 pairs from the same monitor:
 
