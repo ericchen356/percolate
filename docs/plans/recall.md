@@ -1,6 +1,6 @@
 # Plan: what the similarity cut loses, and a better reference
 
-Status: **in progress.** Eric approved about $20 more on 2026-12-26, for a total of about $53, for the three steps under "Next" in `docs/plans/ranker.md`.
+Status: **built, 2026-12-26.** Eric approved about $20 more on 2026-12-26, for a total of about $53, for the three steps under "Next" in `docs/plans/ranker.md`.
 
 ## Goal
 
@@ -63,3 +63,23 @@ About 9 more pieces between 0.78 and 0.79 are 4.7% of the news, below the 5% of 
 2. **Pool.** Push with a loose gate (`configs/pool.yaml`): the judge reads every page from 0.78 with a score of 0.75 or more, which is wider than the gate on both counts. News that push or gated pull finds is added. Ungated pull would cost $24 on 200 monitors. On the old reference it had 39,215 pages below 0.79 judged without one alert.
 3. **Large run.** 1,000 monitors instead of 1,900, because the judge now costs about 1 cent per monitor: the new and the old reference, the fitting monitors and 450 others. Costs grow with the number of monitors on both paths, except push's embedding.
 4. **Pass mark.** Push keeps at least 95% of the pool. The interval is reported next to it. Nothing changes after the look.
+
+## Slice 3 and 4: the look at the new reference, and the large run
+
+The gate was committed (`8320943`) before any run on the new monitors. Runs `pool_ref2` ($5.43) and `news1000` ($3.72), labels $1.52. Report: `docs/results/lower_cut/e1.md`.
+
+- **Push and gated pull find 86 of 92 pieces of news, 0.93 [0.88, 0.98]. The target of 95% is missed by two pieces.** The interval includes 95%. The fit had predicted about 93%.
+- Of the six misses, three are below the similarity cut (0.785 to 0.789, with high cross-encoder scores of 1.75 to 2.03) and three below the threshold.
+- Precision is 141 of 167 (0.84 [0.75, 0.92]).
+- The judge turned down 25,267 pages of these monitors on stories without an alert. The labeller read 100 and wanted none.
+- On the first reference, whose misses were known, push now finds 15 of 16. All its alerts already had labels.
+- On the 350 monitors of the run before, the judge costs $3.74 instead of $2.11, and push sends 456 alerts instead of 372.
+- 1,000 monitors cost $10.6 with push and $34.5 with gated pull at $0.50 per 1,000 searches, and $113 against $137 at the full change rate. The judge is 97% of push's cost.
+- Push sent 167 alerts for the 200 monitors, where the average of all 1,000 is 213 per 200. The new reference is a little quiet, but far closer to typical than the first.
+
+**Spend of this plan: $14.7.** Fitting run $1.94 and labels $0.76, samples $1.30, pool $5.43, large run $3.72, labels $1.52. Total so far about $47.90 of $53.
+
+## Next
+
+1. **No further tuning on these monitors.** Another change of the gate needs a third reference.
+2. The judge is nearly all of the cost, and on the fitting monitors the gate passes 43 pages for each piece of news it keeps. A cheaper judge step would lower the cost of both paths more than any change of the gate.

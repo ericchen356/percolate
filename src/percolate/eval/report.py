@@ -441,8 +441,8 @@ def _threshold(run: Run, view: compare.View) -> str:
         text = (
             f"The threshold was fitted on {len(fitted.monitors)} monitors (`{facts['fixture']}`), "
             f"none of them among the {len(view.shared)} that recall is scored on. It keeps "
-            f"{facts['news_kept']} of the {facts['news']} pieces of news that were found there "
-            "without a gate. No person has checked those labels either."
+            f"{facts['news_kept']} of the {facts['news']} pieces of news that a loose gate, or "
+            "none, found there. No person has checked those labels either."
         )
         if both := len(view.compared & set(fitted.monitors)):
             text += f" Cost, latency and alert counts cover {both} of the fitting monitors as well."
@@ -580,6 +580,11 @@ def caption(result: Result) -> str:
         f" {NAMES[path]} ran for {len(view.shared)} of them, so it has no cost here."
         for path in sorted(view.sampled)
     )
+    if result.pool is not None:
+        samples += (
+            f" Recall covers {len(view.shared)} of them and counts what push with a looser gate "
+            f"found there (run `{result.pool.name}`)."
+        )
     return (
         f"Run `{run.name}` (config `{run.summary['config_hash'][:12]}`) on "
         f"`{run.summary['fixture']}`: {result.changes:,} page changes in {result.hours:.0f} hours "
@@ -772,7 +777,8 @@ def _recall_panel(axis: Any, result: Result) -> None:
     axis.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0%", "25%", "50%", "75%", "100%"])
     shared = len(result.view.shared)
     axis.set_xlabel(f"Share alerted, {shared} monitors, with 95% interval")
-    _clean(axis, f"Recall of the {result.wanted} pieces of news that any path found", "x")
+    who = "any path or a looser gate" if result.pool else "any path"
+    _clean(axis, f"Recall of the {result.wanted} pieces of news that {who} found", "x")
 
 
 def _latency_panel(axis: Any, result: Result) -> None:
