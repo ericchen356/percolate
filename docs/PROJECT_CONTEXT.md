@@ -298,7 +298,7 @@ stage 2: cross-encoder on (page, query) and (page, nearest example), higher scor
 stage 3: LLM judge                                      (expensive, final)
 ```
 - **Decision: calibrate scores into probabilities.** Fit isotonic regression on pooled labels (§16), so the cross-encoder score becomes $\hat{p}(\text{relevant})$. One rule everywhere: judge if $\hat{p} > \tau$.
-- **Set $\tau$ from the recall target:** pick the **highest** $\tau$ that keeps recall ≥ 95% of pull. Higher $\tau$ means fewer judge calls but lower recall.
+- **Set $\tau$ from the recall target:** pick the **highest** $\tau$ that keeps recall ≥ 95% of what a much looser gate finds (D-034; first: of ungated pull). Higher $\tau$ means fewer judge calls but lower recall.
 - Example cross-encoder: `cross-encoder/ms-marco-MiniLM-L-6-v2`. Check current options at build time.
 - Optional later: per-monitor threshold adaptation from feedback (start with one global calibrated $\tau$).
 
@@ -546,7 +546,7 @@ Pull must get every advantage, or the results are not credible:
 - Exa-like run logic: look back **max(2 schedule periods, 2 days)**, take **10 candidates on the first run and 40 later**, drop already-seen pages, at most 10 to the judge.
 - The **same judge**, the same story dedup and the same sent-state.
 - **The only differences between the paths:** the trigger (timer or change) and the candidate step (search or reversed index).
-- **Two variants (D-013):** `pull` as described above, and `pull_gated`, which adds push's similarity cut, cross-encoder and tau before the judge. The headline cost and crossover use `pull_gated`. Both search with the monitor's example headlines, and the cap of 10 applies after the gate (D-018). On large slices ungated `pull` runs for a sample of monitors, as a recall reference only (D-029).
+- **Two variants (D-013):** `pull` as described above, and `pull_gated`, which adds push's similarity cut, cross-encoder and tau before the judge. The headline cost and crossover use `pull_gated`. Both search with the monitor's example headlines, and the cap of 10 applies after the gate (D-018). On large slices ungated `pull` runs for a sample of monitors, as a recall reference only (D-029). Since D-034, push with a looser gate is the reference there.
 - **What is charged (D-025):** all work on a change inside the window, also when it happens in a later run. Only searches after the window are free.
 
 ---
@@ -558,7 +558,7 @@ Pull must get every advantage, or the results are not credible:
 2. Pool candidates from: push (all stages, loose), pull (all runs), and a wide BM25 + dense search (top 500 per monitor over the window).
 3. Label every pooled (story/page, monitor) pair with a **strong** LLM judge (and spot-check ~200 by hand).
 4. Treat the labeled pool as approximate ground truth. State this limit in the write-up.
-5. Split the labels by monitor. Tune calibration and $\tau$ on the dev monitors, and report recall and precision on the held-out monitors only (D-009). $\tau$ keeps 95% of ungated pull's dev recall, counted after the judge (D-027).
+5. Split the labels by monitor. Tune calibration and $\tau$ on the dev monitors, and report recall and precision on the held-out monitors only (D-009). $\tau$ keeps 95% of ungated pull's dev recall, counted after the judge (D-027). On the news slice it keeps 95% of what push finds with a much looser gate, and recall is scored on fresh monitors against such a pool (D-033, D-034). That pool leaves out the BM25 and dense candidates of step 2, so recall is an upper estimate.
 
 Cost estimate: ~100k pair labels with a cheap strong model, well under $100.
 
@@ -585,7 +585,7 @@ Cost estimate: ~100k pair labels with a cheap strong model, well under $100.
 ### 16.4 Success criteria
 - Push is clearly cheaper above the crossover, with the crossover clearly shown.
 - Push pipeline latency ≈ seconds, against pull ≈ up to one interval.
-- Push recall ≥ 95% of pull's recall on pooled ground truth.
+- Push recall ≥ 95% on pooled ground truth (of pull's recall, or of the pool of D-034).
 - Duplicate alerts ≈ 0 with dedup.
 
 ---

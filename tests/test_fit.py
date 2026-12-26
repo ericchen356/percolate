@@ -215,7 +215,7 @@ def test_a_prefiltered_run_is_fitted_for_a_choice_of_similarity_cuts(tmp_path):
 
     run = saved("fake", 0.01)
     data = fit.collect(run)
-    assert data.news > 0 and data.judge_usd > 0
+    assert data.news > 0 and sum(row.judge_usd for row in data.rows) > 0
     with pytest.raises(ValueError, match="tau 0"):
         blind.news_for_choosing(run)  # comparing rankers needs every page judged
 
@@ -230,6 +230,11 @@ def test_a_prefiltered_run_is_fitted_for_a_choice_of_similarity_cuts(tmp_path):
     )
     part = fit.collect(rundir.Run(run.folder, run.alerts, run.records, run.summary, fewer))
     assert len(part.rows) < len(data.rows) and part.news == data.news
+
+    none = CliRunner().invoke(
+        app, ["calibrate", str(run.folder), "--min-score", "2", "--min-score", "3"]
+    )
+    assert none.exit_code == 2 and "no pair is above" in none.output
 
     for wrong in (["--min-score", "-2"], ["--min-score", "-1", "--min-score", "0", "--write"]):
         refused = CliRunner().invoke(app, ["calibrate", str(run.folder), *wrong])

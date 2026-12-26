@@ -9,6 +9,7 @@
 | [`lower_cut/e1.md`](lower_cut/e1.md) | the same, with the similarity cut at 0.79 instead of 0.80 (D-034) | **86 of 92 (0.93 [0.88, 0.98])** | second reference, 200 monitors | $3.74 |
 
 - **The rows do not share a yardstick.** The first reference counts news that ungated pull or the gated paths found, the second news that push with a loose gate or the gated paths found. On the first reference, the last gate finds 15 of 16, but its misses were known by then.
+- **Many alerts are repeats.** 55 of push's 141 correct alerts on the second reference tell news that the monitor already had, because real story clustering is not built. Precision (0.84) counts them as right. Pull has the same.
 - Recall is pooled: news that every path missed is not in it. Costs are for 48 hours on 9.3% of the feed, with hourly pull. Push and gated pull share the gate, so recall and judge cost are the same for both.
 - A model wrote all labels, and no person has checked them.
 
@@ -22,9 +23,9 @@
 
 **The current result**
 
-- The rules, the similarity cut, the threshold, the 200 monitors and the pool were fixed and committed (`8320943`) before any run on those monitors. They were scored once, and nothing was changed after it. The rules are in `docs/plans/recall.md`, with one change to them that was made before the pages in question were judged.
+- The rules, the similarity cut, the threshold, the 200 monitors and the pool were fixed and committed (`8320943`) before this gate ran on those monitors and before any of their pages had a label. They were scored once, and nothing of the gate was changed after it. The old gate had run on them in the first result, which covered all 1,900 monitors, but nothing was read off it for them. The rules are in `docs/plans/recall.md`, with one change that was made before the pages in question were judged. That change narrowed the search for lost news, in part because of what ungated pull had found on the first reference.
 - The 200 monitors were drawn at random from those that no fit and no reference had used. The pages are the same for all monitors, so the fit has seen the pages but not the monitors.
-- The pool comes from push with a looser gate and not from ungated pull, which would have cost $24. It judged every page with a similarity of 0.78 or more and a cross-encoder score of 0.75 or more, so news on other pages is not counted. It shares its models with the gate. In samples of the fitting monitors, no wanted page was found from 0.70 to 0.78, and ungated pull had 39,215 pages below 0.79 judged on the first reference without an alert.
+- The pool comes from push with a looser gate and not from ungated pull, which would have cost $24. It judged every page with a similarity of 0.78 or more and a cross-encoder score of 0.75 or more, so news on other pages is not counted. **It uses the same two models as the gate, so 0.93 is an upper estimate.** No judge read the 49,928 pages that passed its similarity cut and scored below 0.75. On the fitting monitors, 1 of 2,000 such pages with a similarity of 0.79 or more was wanted. For pages with a similarity from 0.70 to 0.78 and a score of 0.75 or more, 3,424 were judged there and none was wanted, which leaves room for some. Ungated pull, which ranks by words as well, had 39,215 pages below 0.79 judged on the first reference without an alert.
 
 **The two results before it**
 

@@ -370,8 +370,32 @@ def test_recall_can_be_scored_against_a_push_run_with_a_looser_gate(run, tmp_pat
     blind.save(labels[1:], run.folder)
     with pytest.raises(ValueError, match="have no label"):
         report.collect(run, PRICES, pool)
+    blind.save(labels, run.folder)
+    other = replace(pool, records=[r for r in pool.records if r.type != "event_ingested"])
+    with pytest.raises(ValueError, match="other pages"):
+        report.collect(run, PRICES, other)
+    apart = [r for r in pool.records if r.type != "monitor_routed"]
+    with pytest.raises(ValueError, match="no monitor in common"):
+        report.collect(run, PRICES, replace(pool, records=apart))
+    (run.folder / blind.FILE).unlink()
+    with pytest.raises(ValueError, match="needs labels"):
+        report.collect(run, PRICES, pool)
+    blind.save(labels, run.folder)
     with pytest.raises(ValueError, match="push alone"):
         report.collect(run, PRICES, saved(loose, "both", ("push", "pull_gated")))
     with pytest.raises(ValueError, match="stricter similarity cut"):
         strict = fixed_config(components={"calibrator": "fake"}, match={"min_score": 0.99})
         report.collect(run, PRICES, saved(strict, "strict"))
+
+
+def test_repeated_alerts_about_one_piece_of_news_are_counted():
+    def alert(event, monitor="m"):
+        return SimpleNamespace(monitor_id=monitor, source_event_ids=(event,))
+
+    def told(event, news, monitor="m"):
+        fields = {"monitor_id": monitor, "event_id": event, "story_id": event, "reason": ""}
+        return blind.BlindLabel(**fields, alerted=True, wanted=news is not None, news=news)
+
+    labels = [told("a", "a"), told("b", "a"), told("c", "c"), told("x", None), told("a", "a", "n")]
+    alerts = [alert("a"), alert("b"), alert("c"), alert("x"), alert("a", "n")]
+    assert report._repeats(alerts, labels) == (4, 1)

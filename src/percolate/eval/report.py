@@ -31,7 +31,7 @@ LIMITS = (
     "pages by event.",
     "Recall is pooled: it counts news that at least one path alerted on. News that all paths "
     "missed is not in it, so the true recall of every path is lower. The control pages bound the "
-    "news that the judge turned down, but only among pages above the similarity cut.",
+    "news that the judge turned down, but only among the pages that it read.",
     "The labels come from a language model that saw neither the path nor the judge's answer. "
     "It is the model that the judge escalates to, with another prompt and more effort, so it may "
     "share the judge's mistakes. No person has checked the labels.",
@@ -98,6 +98,7 @@ class Result:
     hours: float
     prices: Prices  # today's, not those saved with the run
     search_s: float  # mean measured time of one search
+    repeats: tuple[int, int]  # push's wanted alerts, and those about news it had already sent
     judged_now: int  # pages of the shared monitors that passed the gate as it is
     pool: Run | None = None  # a push run with a looser gate, on the monitors recall is scored on
 
@@ -198,6 +199,7 @@ def collect(run: Run, prices: Prices, pool: Run | None = None) -> Result:
         hours=(end - start) / timedelta(hours=1),
         prices=prices,
         search_s=sum(searches) / len(searches) if searches else 0.0,
+        repeats=_repeats(view.alerts("push", view.shared), labels or ()),
         judged_now=sum(
             r.type == "candidate_scored"
             and r.path == "pull_gated"
@@ -211,6 +213,14 @@ def collect(run: Run, prices: Prices, pool: Run | None = None) -> Result:
 
 def _pooled(run: Run, pool: Run) -> set[str]:
     """The monitors of the pool, after checking that it is a looser version of the run's push."""
+    seen, there = (
+        {r.event_id for r in x.records if r.type == "event_ingested" and r.path == "push"}
+        for x in (run, pool)
+    )
+    if seen != there:
+        raise ValueError("the pool was made on other pages")
+    if blind.load(run.folder) is None:
+        raise ValueError("a pool needs labels: give both runs to one blind-label call")
     mine, other = run.config, pool.config
     if other.rerank.tau > 0 and other.components.calibrator != "fake":
         raise ValueError("the pool must come from a run without a fitted threshold")
@@ -220,7 +230,21 @@ def _pooled(run: Run, pool: Run) -> set[str]:
         r.judge_config_hash for r in pool.records if r.type == "run_started"
     ]:
         raise ValueError("the pool needs a run of push alone, with the same judge")
-    return compare.View(pool).compared
+    monitors = compare.View(pool).compared
+    if not monitors & compare.View(run).compared:
+        raise ValueError("the pool and the run have no monitor in common")
+    return monitors
+
+
+def _repeats(alerts: Sequence[Any], labels: Sequence[blind.BlindLabel]) -> tuple[int, int]:
+    """Alerts about wanted news, and how many of them told news that an earlier one had told."""
+    news = {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted}
+    told = [
+        (a.monitor_id, news[a.monitor_id, a.source_event_ids[0]])
+        for a in alerts
+        if (a.monitor_id, a.source_event_ids[0]) in news
+    ]
+    return len(told), len(told) - len(set(told))
 
 
 def gate_curve(
@@ -392,13 +416,22 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
             for path, found in result.versus.items()
         ]
         lines.append("")
+    sent, again = result.repeats
+    if sent:
+        lines += [
+            f"{again} of push's {sent} alerts about wanted news repeat news that it had already "
+            "sent to the same monitor, by the labeller's grouping. Precision counts them as "
+            "right. Some report a later development. Real story clustering is not built yet.",
+            "",
+        ]
     lines += _control_section(result)
     lines += _gate_section(result, ablation)
     lines += [
         "## Cost by search price",
         "",
-        f"The lowest price is measured: one search took {1000 * result.search_s:.1f} ms here, on "
-        "an index of only this slice, at the hardware price that push's lookup is charged. The "
+        "The lowest price is the measured compute of a search over an index of only this slice "
+        f"(D-032), at the hardware price that push's lookup is charged. In this run a search took "
+        f"{1000 * result.search_s:.1f} ms. The "
         "others are assumptions for a web-scale search bought as a service. Exa lists $2 per 1,000 "
         "monitor runs, which includes more than retrieval.",
         "",
@@ -480,9 +513,10 @@ def _pool_section(result: Result) -> list[str]:
     verdict = "The target is met." if recall.value >= target else "**The target is missed.**"
     return [
         f"The pool is the news found by these paths or by push with a loose gate (run "
-        f"`{result.pool.name}`, {alerts} alerts). There the judge read every page with {loose}. "
-        f"News on other pages is not in the pool. Push should keep {target:.0%} of it and keeps "
-        f"{recall.value:.0%}. {verdict}",
+        f"`{result.pool.name}`, {alerts} alerts). There the judge read every page with {loose}, "
+        "except near-copies of a page it had read. News on other pages is not in the pool, and the "
+        "loose gate uses the same models as the real one, so recall is an upper estimate. Push "
+        f"should keep {target:.0%} of the pool and keeps {recall.value:.0%}. {verdict}",
         "",
     ]
 
@@ -514,9 +548,21 @@ def _control_section(result: Result) -> list[str]:
         f"similarity cut, on stories without any alert. The labeller read {asked} of them at "
         f"random and wanted {wanted}. With {level:.0%} confidence the share is below {top:.1%}, "
         f"which is up to {top * result.near_misses:,.0f} pages that no path sent. This says "
-        "nothing about pages below the similarity cut.",
+        f"nothing about pages below the similarity cut{_unread(result)}.",
         "",
     ]
+
+
+def _unread(result: Result) -> str:
+    """Pages above the pool's similarity cut that its judge never saw."""
+    if result.pool is None:
+        return ""
+    left = sum(
+        r.type == "candidate_scored" and not r.passed and r.monitor_id in result.view.shared
+        for r in result.pool.records
+    )
+    tau = result.pool.config.rerank.tau
+    return f", or about the {left:,} pages that scored below {tau:g} and that no judge read"
 
 
 def _gate_section(result: Result, ablation: Result | None) -> list[str]:
@@ -583,7 +629,7 @@ def caption(result: Result) -> str:
     if result.pool is not None:
         samples += (
             f" Recall covers {len(view.shared)} of them and counts what push with a looser gate "
-            f"found there (run `{result.pool.name}`)."
+            f"found there (run `{result.pool.name}`, with the models of the gate)."
         )
     return (
         f"Run `{run.name}` (config `{run.summary['config_hash'][:12]}`) on "
@@ -658,7 +704,11 @@ def draw(result: Result, path: Path) -> None:
     )
     for axis, factor, title in (
         (axes[0, 0], 1.0, f"Cost on the sampled news ({_rate(result, 1)})"),
-        (axes[0, 1], result.scale, f"Cost at the full change rate ({_rate(result, result.scale)})"),
+        (
+            axes[0, 1],
+            result.scale,
+            f"Estimate at the full change rate ({_rate(result, result.scale)})",
+        ),
     ):
         _cost_panel(axis, result, factor, title)
     low = min(axis.get_ylim()[0] for axis in axes[0])
@@ -768,10 +818,21 @@ def _recall_panel(axis: Any, result: Result) -> None:
             **{"color": COLORS[name], "markersize": 10},
             **{"markeredgecolor": SURFACE, "markeredgewidth": 2},
         )
-        axis.annotate(
+        axis.annotate(  # left of the interval, where the line of the target cannot cross it
             f"{recall.value:.0%}",
-            (recall.value, row),
-            **{"xytext": (0, 9), "textcoords": "offset points", "ha": "center", "color": INK},
+            (recall.value if recall.low is None else recall.low, row),
+            **{"xytext": (-9, 0), "textcoords": "offset points", "ha": "right", "va": "center"},
+            color=INK,
+        )
+    if result.pool is not None:
+        target = result.run.config.rerank.recall_target
+        axis.axvline(target, color=MUTED, linewidth=1.5, linestyle=(0, (4, 2.7)), zorder=1)
+        axis.annotate(
+            f"Target {target:.0%}",
+            (target, 0.03),
+            xycoords=("data", "axes fraction"),
+            **{"xytext": (-5, 0), "textcoords": "offset points", "ha": "right"},
+            **{"color": MUTED, "fontsize": 9},
         )
     axis.set_xlim(0, 1.02)
     axis.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0%", "25%", "50%", "75%", "100%"])

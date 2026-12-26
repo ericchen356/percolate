@@ -208,6 +208,7 @@ def calibrate(
     if min(cuts) < config.match.min_score or (write and len(cuts) > 1):
         typer.echo(f"one cut to write, none below {config.match.min_score:g} of the run", err=True)
         raise typer.Exit(2)
+    fitted = None
     for cut in cuts:
         match = config.match.model_copy(update={"min_score": cut})
         chosen = replace(
@@ -222,6 +223,8 @@ def calibrate(
                 continue  # a strict similarity cut may lose too much news for the target
             raise typer.Exit(2) from None
         typer.echo(fitting.report(data, fitted, target) + "\n")
+    if fitted is None:
+        raise typer.Exit(2)
     if write:
         path = ROOT / config.rerank.calibration.parent / f"{scorer}.json"
         path.parent.mkdir(parents=True, exist_ok=True)

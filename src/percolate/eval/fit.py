@@ -6,6 +6,7 @@ below that cut.
 """
 
 import math
+from collections import defaultdict
 from collections.abc import Collection, Iterator, Sequence
 from typing import NamedTuple
 
@@ -27,6 +28,7 @@ class Row(NamedTuple):
     score: float
     positive: bool
     unit: metrics.Unit | None  # the news it reports, if push alerted on that news in this run
+    judge_usd: float = 0.0  # what the judge cost for it in this run
 
 
 class Cut(NamedTuple):
@@ -40,7 +42,6 @@ class Data(NamedTuple):
     dev: set[str]
     news: int  # labelled pieces of news of these monitors
     pull_found: int  # of those, alerted by ungated pull
-    judge_usd: float = 0.0  # per page judged, on average
     read_usd: float = 0.0  # per page that the cross-encoder reads
 
 
@@ -93,23 +94,31 @@ def _from_blind_labels(run: Run, view: View) -> Data:
     news = blind.news_for_choosing(run, prefiltered=run.config.rerank.scorer == "cross_encoder")
     if not news:
         raise ValueError(f"no wanted news in {run.folder}")
+    paid: dict[tuple[str, str], float] = defaultdict(float)
+    for r in run.records:
+        if r.type == "judged":
+            key = str(r.monitor_id), str(r.event_id)
+            paid[key] += cost_model.total_cost(r.ops, run.config.prices)
     rows = [
-        Row(monitor, value, name is not None, None if name is None else (monitor, name, 0))
+        Row(
+            monitor,
+            value,
+            name is not None,
+            None if name is None else (monitor, name, 0),
+            paid.get((monitor, event), 0.0),
+        )
         for monitor, event, value in _scored(run, view.compared)
         for name in [news.get((monitor, event))]
     ]
     found = len({(monitor, name) for (monitor, _), name in news.items()})
     ops = ledger.count_ops(run.records, charged=True)
     costs = cost_model.cost_by_operation(ops, run.config.prices)
-    tokens = (ledger.JUDGE_IN, ledger.JUDGE_OUT)
-    judge = sum(usd for op, usd in costs.items() if op.startswith(tokens))
     read = sum(r.type == "candidate_scored" for r in run.records)
     return Data(
         rows,
         view.compared,
         found,
         found,
-        judge_usd=judge / ops[ledger.JUDGE_CALL],
         read_usd=costs.get(ledger.CE_PAIR, 0.0) / read,
     )
 
@@ -154,6 +163,8 @@ def fit(data: Data, run: Run, recall_target: float) -> Calibration:
     from sklearn.isotonic import IsotonicRegression  # takes seconds to import
 
     scores = [row.score for row in data.rows]
+    if not scores:
+        raise ValueError("no pair is above the similarity cut")
     model = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1)
     model.fit(scores, [float(row.positive) for row in data.rows])
     wanted = math.ceil(recall_target * data.pull_found)
@@ -216,16 +227,19 @@ def report(data: Data, fitted: Calibration, recall_target: float) -> str:
         f"scorer {fitted.scorer} ({fitted.model}), min_score {fitted.min_score:g}",
         f"{facts['dev_monitors']} dev monitors: {facts['pairs']} pairs above min_score, "
         f"{facts['positive_pairs']} of them positive; {data.news} pieces of news, "
-        f"{data.pull_found} found without a gate",
+        f"{data.pull_found} found by the run that the target is taken from",
         "",
         "  score cut   news kept   pairs judged",
     ]
-    for cut in cuts(data.rows)[-8:]:
+    listed = cuts(data.rows)
+    chosen = next(i for i, cut in enumerate(listed) if cut.score == fitted.cut)
+    for cut in listed[min(chosen, max(len(listed) - 8, 0)) :]:
         mark = "  <- chosen" if cut.score == fitted.cut else ""
         lines.append(f"  {cut.score:>9.3f}   {cut.kept:>9}   {cut.judged:>12}{mark}")
     costs = []
-    if data.judge_usd:
-        read, judge = len(data.rows) * data.read_usd, int(facts["pairs_judged"]) * data.judge_usd
+    judge = sum(row.judge_usd for row in data.rows if row.score >= fitted.cut)
+    if judge:
+        read = len(data.rows) * data.read_usd
         costs = [f"cost ${read + judge:.2f}: ${read:.2f} to read the pairs, ${judge:.2f} to judge"]
     return "\n".join(
         [
