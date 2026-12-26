@@ -21,6 +21,7 @@ from percolate.rundir import Run
 NAMES = {"push": "Push", "pull_gated": "Gated pull", "pull": "Ungated pull"}
 NO_CE = "without the cross-encoder"
 KEPT_SHARES = (0.5, 0.75, 0.9, 0.95)
+POOL = "pool"  # stands among the paths for the run that recall is counted against
 
 # Each limit with the side it favours. The run's own numbers are not repeated here.
 LIMITS = (
@@ -29,9 +30,8 @@ LIMITS = (
     "same extra judge calls. Recall does not use these groups: the labeller grouped the wanted "
     "pages by event.",
     "Recall is pooled: it counts news that at least one path alerted on. News that all paths "
-    "missed is not in it, so the true recall of every path is lower. Ungated pull judges the most "
-    "pages and so finds nearly the whole pool by construction. The control pages bound the news "
-    "that the judge turned down, but only among pages above the similarity cut.",
+    "missed is not in it, so the true recall of every path is lower. The control pages bound the "
+    "news that the judge turned down, but only among pages above the similarity cut.",
     "The labels come from a language model that saw neither the path nor the judge's answer. "
     "It is the model that the judge escalates to, with another prompt and more effort, so it may "
     "share the judge's mistakes. No person has checked the labels.",
@@ -53,10 +53,15 @@ LIMITS = (
     "pages would then wait for a later run, so pull's latency at the full rate would be higher.",
     "Prices of search, embedding, lookup and cross-encoder are assumptions (D-007, D-026). Only "
     "the judge's token prices are list prices.",
-    "Ungated pull's latency covers only its sample of the monitors, the others cover all.",
     "Latency is service time without queueing, with the embedder and the cross-encoder on one "
     "consumer GPU. The delay between publication and crawl is not "
     "known for these pages and is not included.",
+)
+
+
+UNGATED = (
+    "Ungated pull judges the most pages and so finds nearly the whole pool by construction. Its "
+    "latency covers only its sample of the monitors, the others cover all."
 )
 
 
@@ -94,6 +99,7 @@ class Result:
     prices: Prices  # today's, not those saved with the run
     search_s: float  # mean measured time of one search
     judged_now: int  # pages of the shared monitors that passed the gate as it is
+    pool: Run | None = None  # a push run with a looser gate, on the monitors recall is scored on
 
     @property
     def scale(self) -> float:
@@ -125,9 +131,12 @@ class Result:
         return cost_model.break_even_search_price(push, pull, self.prices)
 
 
-def collect(run: Run, prices: Prices) -> Result:
+def collect(run: Run, prices: Prices, pool: Run | None = None) -> Result:
+    """With `pool`, recall is scored on that run's monitors and counts what it found as well."""
     view = compare.View(run)
     config = run.config
+    if pool is not None:
+        view.shared &= _pooled(run, pool)
     # Today's prices, but a pair costs what it costs with the cross-encoder of this run.
     prices = prices.model_copy(update={"ce_pair": config.prices.ce_pair})
     start, end = (datetime.fromisoformat(t) for t in run.summary["window"])
@@ -143,8 +152,8 @@ def collect(run: Run, prices: Prices) -> Result:
     if labels is not None:
         cited = {
             (a.monitor_id, e)
-            for path in view.paths
-            for a in view.alerts(path, view.shared)
+            for a in [*run.alerts, *(pool.alerts if pool else ())]
+            if a.monitor_id in view.shared
             for e in a.source_event_ids
         }
         if unknown := cited - {(x.monitor_id, x.event_id) for x in labels}:
@@ -154,6 +163,9 @@ def collect(run: Run, prices: Prices) -> Result:
             path: metrics.score(view.alerts(path, view.shared), truth, view.shared, **sampling)
             for path in view.paths
         }
+        if pool is not None:
+            found = [a for a in pool.alerts if a.monitor_id in view.shared]
+            scores[POOL] = metrics.score(found, truth, view.shared, **sampling)
     paths = {}
     for path in view.paths:
         whole = path not in view.sampled
@@ -175,12 +187,12 @@ def collect(run: Run, prices: Prices) -> Result:
         paths=paths,
         versus={
             path: metrics.recall_difference(scores["push"], scores[path], **sampling)
-            for path in view.paths
-            if scores and path != "push"
+            for path in scores
+            if path != "push"
         },
         labels=labels,
-        near_misses=len(blind.near_misses([run], view.shared)),
-        curve=gate_curve(run.records, labels or (), view.shared, view.compared, prices),
+        near_misses=len(blind.near_misses([run, *([pool] if pool else [])], view.shared)),
+        curve=gate_curve(run.records, labels or (), view.shared, view.compared, prices, pool),
         wanted=len({(x.monitor_id, x.news) for x in labels or () if x.alerted and x.wanted}),
         changes=max(s["events_ingested"] for s in run.summary["paths"].values()),
         hours=(end - start) / timedelta(hours=1),
@@ -193,7 +205,22 @@ def collect(run: Run, prices: Prices) -> Result:
             and r.monitor_id in view.shared
             for r in run.records
         ),
+        pool=pool,
     )
+
+
+def _pooled(run: Run, pool: Run) -> set[str]:
+    """The monitors of the pool, after checking that it is a looser version of the run's push."""
+    mine, other = run.config, pool.config
+    if other.rerank.tau > 0 and other.components.calibrator != "fake":
+        raise ValueError("the pool must come from a run without a fitted threshold")
+    if other.match.min_score > mine.match.min_score:
+        raise ValueError("the pool has a stricter similarity cut than the run")
+    if [r.judge_config_hash for r in run.records if r.type == "run_started"][:1] != [
+        r.judge_config_hash for r in pool.records if r.type == "run_started"
+    ]:
+        raise ValueError("the pool needs a run of push alone, with the same judge")
+    return compare.View(pool).compared
 
 
 def gate_curve(
@@ -202,14 +229,15 @@ def gate_curve(
     shared: Collection[str],
     compared: Collection[str],
     prices: Prices,
+    pool: Run | None = None,
 ) -> list[Cut]:
     """For each piece of wanted news that the gate scored, in order of score: what a threshold at
     its score would keep and cost.
 
-    Ungated pull judged nearly all pages of the shared monitors, so the cost of the pages that a
-    lower threshold adds is known there. One estimate takes their mean cost for all
-    monitors. The other corrects it by how much more or less a page that passes today costs on
-    all monitors than on the shared ones.
+    Ungated pull, or the pool's run, judged nearly all pages of the shared monitors, so the cost
+    of the pages that a lower threshold adds is known there. One estimate takes their mean cost
+    for all monitors. The other corrects it by how much more or less a page that passes today
+    costs on all monitors than on the shared ones.
     """
     news = {(x.monitor_id, x.event_id): x.news for x in labels if x.alerted and x.wanted}
     scored = {
@@ -222,7 +250,11 @@ def gate_curve(
         if key[0] in shared and (event := news.get(key)):
             best[key[0], event] = max(score, best.get((key[0], event), score))
     today = _judge_costs(records, "pull_gated", prices)
-    ungated = _judge_costs(records, "pull", prices)
+    ungated = (
+        _judge_costs(pool.records, "push", prices)
+        if pool
+        else _judge_costs(records, "pull", prices)
+    )
     here, everywhere = (
         _mean([cost for (monitor, _), cost in today.items() if monitor in monitors])
         for monitors in (shared, compared)
@@ -345,15 +377,18 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         *_table(["", *(name for name, _, _ in columns)], rows),
         "",
         f"Costs are for {result.hours:.0f} hours and {len(view.compared):,} monitors. Recall and "
-        f"precision use the {len(view.shared)} monitors that every path ran.",
+        f"precision use the {len(view.shared)} monitors that "
+        f"{'the pool covers' if result.pool else 'every path ran'}.",
         "",
     ]
+    lines += _pool_section(result)
     lines += _target(result)
     lines += _typical(result)
     if result.versus:
         lines += ["Recall of push minus the other path, paired by monitor:", ""]
         lines += [
-            f"- against {NAMES[path].lower()}: {compare.difference(found)}"
+            f"- against {NAMES[path].lower() if path in NAMES else 'the loose gate'}: "
+            f"{compare.difference(found)}"
             for path, found in result.versus.items()
         ]
         lines.append("")
@@ -387,6 +422,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "",
         f"- {_threshold(run, view)}",
         *(f"- {limit}" for limit in LIMITS),
+        *([f"- {UNGATED}"] if "pull" in view.paths else []),
         "",
     ]
     return "\n".join(lines)
@@ -427,6 +463,26 @@ def _target(result: Result) -> list[str]:
     return [
         f"The design asks push for {target:.0%} of ungated pull's recall (context doc §16.4). It "
         f"reaches {share:.0%}. {verdict}",
+        "",
+    ]
+
+
+def _pool_section(result: Result) -> list[str]:
+    """What recall is counted against, and whether push reaches the target against it."""
+    recall = result.paths["push"].recall
+    if result.pool is None or recall is None or recall.value is None:
+        return []
+    config, target = result.pool.config, result.run.config.rerank.recall_target
+    loose = f"a similarity of {config.match.min_score:g} or more"
+    if config.rerank.tau > 0:
+        loose += f" and a cross-encoder score of {config.rerank.tau:g} or more"
+    alerts = sum(a.monitor_id in result.view.shared for a in result.pool.alerts)
+    verdict = "The target is met." if recall.value >= target else "**The target is missed.**"
+    return [
+        f"The pool is the news found by these paths or by push with a loose gate (run "
+        f"`{result.pool.name}`, {alerts} alerts). There the judge read every page with {loose}. "
+        f"News on other pages is not in the pool. Push should keep {target:.0%} of it and keeps "
+        f"{recall.value:.0%}. {verdict}",
         "",
     ]
 
@@ -489,7 +545,8 @@ def _gate_section(result: Result, ablation: Result | None) -> list[str]:
         f"share of wanted news that the gate keeps. Today {result.judged_now:,} pages pass. A "
         "dash means that the similarity cut before the gate already lost too many. The costs are "
         f"estimates for the first gate and all monitors, at {_per_1000(result.prices.search)}. "
-        "They price the added pages from what ungated pull paid the judge for those of the "
+        f"They price the added pages from what "
+        f"{'the loose gate' if result.pool else 'ungated pull'} paid the judge for those of the "
         f"{len(result.view.shared)} monitors. One end takes that mean cost for all monitors. The "
         "other corrects it by how much more or less a page that passes today costs on all "
         "monitors than on these. The two ends are two methods, not an interval. This is read off "

@@ -339,3 +339,39 @@ def test_the_report_names_the_fitting_monitors_and_refuses_the_reference(
 def test_a_pair_costs_what_it_cost_with_the_cross_encoder_of_the_run(run):
     other = PRICES.model_copy(update={"ce_pair": 1.0})
     assert report.collect(run, other).prices.ce_pair == run.config.prices.ce_pair
+
+
+def test_recall_can_be_scored_against_a_push_run_with_a_looser_gate(run, tmp_path):
+    news = page("acme.example/news", 10, "Acme AI closes round", FUNDING, key="acme-1")
+    monitors = [QUAKE, ACME.model_copy(update={"monitor_id": "acme-2"})]
+    loose = fixed_config(rerank={"tau": 0}, components={"calibrator": "fake"})
+
+    def saved(config, name, paths=("push",)):
+        result = runner.replay([FILLER, news, END], monitors, config, paths)
+        rundir.save(result, config, str(tmp_path), tmp_path / name)
+        return rundir.load(tmp_path / name)
+
+    pool = saved(loose, "pool")
+    run.alerts[:] = [a for a in run.alerts if a.monitor_id != "acme-2" or a.path == "pull_gated"]
+    chosen = blind.pairs([run, pool], {"acme-2", "quakes"}, 100, seed=1)
+    labels = [
+        blind.BlindLabel(**p._asdict(), wanted=p.alerted, reason="", news=p.event_id)
+        for p in chosen
+    ]
+    blind.save(labels, run.folder)
+    found = report.collect(run, PRICES, pool)
+    assert found.view.shared == {"acme-2", "quakes"}  # acme-funding is not in the pool
+    recall = found.paths["push"].recall
+    assert recall is not None and recall.total == found.wanted and recall.hits < recall.total
+    text = report.markdown(found, None, "e1.png")
+    assert "monitors that the pool covers" in text and "- against the loose gate: -" in text
+    assert "run `pool`" in text and "**The target is missed.**" in text
+
+    blind.save(labels[1:], run.folder)
+    with pytest.raises(ValueError, match="have no label"):
+        report.collect(run, PRICES, pool)
+    with pytest.raises(ValueError, match="push alone"):
+        report.collect(run, PRICES, saved(loose, "both", ("push", "pull_gated")))
+    with pytest.raises(ValueError, match="stricter similarity cut"):
+        strict = fixed_config(components={"calibrator": "fake"}, match={"min_score": 0.99})
+        report.collect(run, PRICES, saved(strict, "strict"))

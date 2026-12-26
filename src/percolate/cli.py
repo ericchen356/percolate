@@ -381,8 +381,9 @@ def blind_label(
     loaded = [_load(run) for run in runs]
     config = load_config()  # the labeller and the spending limit do not belong to a run
     folder = _fixture(Path(loaded[0].summary["fixture"]))
-    if any(run.summary["fixture"] != loaded[0].summary["fixture"] for run in loaded):
-        typer.echo("the runs are on different fixtures", err=True)
+    fixtures = {_fixture(Path(run.summary["fixture"])) for run in loaded}
+    if len({(f / "pages.jsonl").read_bytes() for f in fixtures}) > 1:
+        typer.echo("the runs are on different pages", err=True)
         raise typer.Exit(2)
     shared = set.intersection(*(comparing.View(run).shared for run in loaded))
     chosen = blind.pairs(loaded, shared, config.eval.blind.controls, config.seed)
@@ -417,6 +418,10 @@ def report(
     ablation: Annotated[
         Path | None, typer.Option(help="The same run with the gate on the similarity alone.")
     ] = None,
+    pool: Annotated[
+        Path | None,
+        typer.Option(help="Score recall on the monitors of this push run with a looser gate."),
+    ] = None,
     out: Annotated[
         Path | None, typer.Option(help="Folder for e1.md and e1.png. Default: the run.")
     ] = None,
@@ -426,8 +431,9 @@ def report(
     folder.mkdir(parents=True, exist_ok=True)
     prices = load_config().prices  # prices are applied after the run
     try:
-        result = reporting.collect(_load(run), prices)
-        other = reporting.collect(_load(ablation), prices) if ablation else None
+        against = _load(pool) if pool else None
+        result = reporting.collect(_load(run), prices, against)
+        other = reporting.collect(_load(ablation), prices, against) if ablation else None
         text = reporting.markdown(result, other, "e1.png")
     except ValueError as error:
         typer.echo(str(error), err=True)
