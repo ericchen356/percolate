@@ -82,6 +82,10 @@ Nothing adds to E5, so it is the only signal. Joining the story of the nearest e
 
 Push and gated pull run once on the 200 reference monitors with 0.92. The base is `runs/news1000`, which has the same gate and the stand-in. Reported are news found, gone and lost, repeats, and held-back pages that had news, for both paths. Nothing is changed after it.
 
+## Result on the reference
+
+One run, nothing changed after it. All 86 pieces of news are still found. Alerts about news already told fall from 55 to 34, and those that add nothing from 27 to 13. Seven pages held back would have added something. The full table is in `docs/results/stories.md`. Spend: about $3.10.
+
 ## Risks
 
 - **Monitors with many similar events**, such as travelling heads of state: the pages look alike and the events differ. They hold much of the news, so the result is also reported with every monitor weighing the same.

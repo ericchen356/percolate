@@ -15,7 +15,7 @@ Format:
 - Status: stub | fake-backed | real
 ```
 
-Only the story clusterer still has no real implementation: every path uses the word-overlap stand-in. The other fakes serve the tests.
+Every stage has a real implementation. The fakes serve the tests.
 
 # Built
 
@@ -80,7 +80,7 @@ Only the story clusterer still has no real implementation: every path uses the w
 - Config keys: `embed`, `stories`
 - Ledger events: `event_ingested`, `event_dropped`, `story_assigned`
 - Tests: `test_pipeline.py`
-- Traps: An edit carries only its new paragraph. The clusterer has to compare it with its own page by containment, or the edit starts a new story and loses the facts already sent. M3's real clusterer needs the same rule. If only the headline changed, the headline becomes the new text (D-021).
+- Traps: An edit carries only its new paragraph. The clusterer keeps it in the story of its page, or the edit would start a new story and lose the facts already sent. If only the headline changed, the headline becomes the new text (D-021).
 - Status: real
 
 ## src/percolate/gate.py
@@ -168,6 +168,15 @@ Only the story clusterer still has no real implementation: every path uses the w
 - Ledger events: none
 - Tests: `test_rerank.py`, `test_embed.py`
 - Traps: A stored result replays its first duration. A duration measured on a busy machine stays until `.cache/percolate/models.sqlite` is deleted.
+- Status: real
+
+## src/percolate/push/stories.py
+- Role: groups changes by event, for every path (D-035): near-copies by their words and numbers, then the nearest earlier change by embedding. `overlap.py` holds the word sets.
+- Run alone: `percolate stories <run>... --labels <blind-labelled run> [--ask]` compares groupings (`eval/stories.py`)
+- Config keys: `stories`. `configs/fit_stories.yaml` is the overlay of the runs that the threshold was chosen on.
+- Ledger events: none (`ingest` logs `story_assigned`)
+- Tests: `test_stories.py`, `test_story_eval.py`
+- Traps: Joining different events loses news, because the judge often calls a page old news if it sees facts of a similar event. Only the first vector counts (title and lead). Changes must arrive in time order, or a late one can join a story from its future. `--ask` costs about $0.006 per page.
 - Status: real
 
 ## src/percolate/pull/cron.py
@@ -273,7 +282,6 @@ Only the story clusterer still has no real implementation: every path uses the w
 
 | Module | Milestone |
 |---|---|
-| push/stories.py | M3 |
 | push/router.py | M3 |
 | eval/pool.py, eval/sweep.py | M3 |
 | stream/adapters/ | M3 |

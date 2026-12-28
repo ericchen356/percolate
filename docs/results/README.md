@@ -9,7 +9,7 @@
 | [`lower_cut/e1.md`](lower_cut/e1.md) | the same, with the similarity cut at 0.79 instead of 0.80 (D-034) | **86 of 92 (0.93 [0.88, 0.98])** | second reference, 200 monitors | $3.74 |
 
 - **The rows do not share a yardstick.** The first reference counts news that ungated pull or the gated paths found, the second news that push with a loose gate or the gated paths found. On the first reference, the last gate finds 15 of 16, but its misses were known by then.
-- **Many alerts are repeats.** 55 of push's 141 correct alerts on the second reference tell news that the monitor already had, because real story clustering is not built. Precision (0.84) counts them as right. Pull has the same.
+- **These runs grouped pages with a word-overlap stand-in.** 55 of push's 141 correct alerts on the second reference are about an event that the monitor had been told about. 27 of them add nothing new. Precision (0.84) counts them as right. Pull has the same. With real stories ([`stories.md`](stories.md)), the same 86 pieces of news are found and the repeats fall to 13.
 - Recall is pooled: news that every path missed is not in it. Costs are for 48 hours on 9.3% of the feed, with hourly pull. Push and gated pull share the gate, so recall and judge cost are the same for both.
 - A model wrote all labels, and no person has checked them.
 
