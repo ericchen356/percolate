@@ -10,7 +10,7 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, UPDATE, fixed_config, page
 from percolate import rundir, runner
 from percolate.cli import app
 from percolate.config import load_config
-from percolate.eval import blind, stories
+from percolate.eval import blind, report, stories
 
 CONFIG = load_config()
 PAGES = (
@@ -105,3 +105,30 @@ def test_the_command_needs_labels(run):
     found = CliRunner().invoke(app, ["stories", str(run.folder), "--labels", str(run.folder)])
     assert found.exit_code == 2
     assert "no blind labels" in found.output
+
+
+def test_repeats_are_compared_with_the_same_path_of_the_first_run(run):
+    result = measured(run)
+    fields = {"path": "push", "monitor_id": ACME.monitor_id, "event_id": "e", "reason": ""}
+    repeat = stories.LaterLabel(**fields, sent=True, adds=False)
+    options = {"bootstrap_samples": 200, "confidence": 0.95, "seed": 1}
+    text = stories.intervals(
+        [("a", result, [repeat, repeat]), ("b", result, [repeat])],
+        {"acme-funding", "quakes"},
+        **options,
+    )
+    _, first, second = text.splitlines()
+    assert first.startswith("  a push: 2 of 3 alerts (67% [")
+    assert ", -1 [-2, +0], fewer for 1 monitors and more for 0" in second
+
+
+def test_the_report_quotes_the_later_pages_of_push_alone(run):
+    assert report._later(run) == "Some report a later development."
+    fields = {"monitor_id": "m", "event_id": "e", "reason": ""}
+    rows = [("push", True, True), ("push", True, False), ("push", False, True)]
+    rows += [("push", False, None), ("pull_gated", True, True)]
+    stories.save(
+        [stories.LaterLabel(**fields, path=p, sent=sent, adds=adds) for p, sent, adds in rows], run
+    )
+    text = report._later(run)
+    assert "Of 2 such alerts, 1 added" in text

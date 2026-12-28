@@ -7,7 +7,7 @@ whether this page was sent or held back.
 """
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -86,7 +86,7 @@ class _Answer(BaseModel):
 class Outcome:
     path: PathName
     found: set[News]
-    alerts: int
+    per_monitor: Counter[str]  # alerts
     correct: int
     unlabelled: int
     later: list[LaterPage]
@@ -95,11 +95,16 @@ class Outcome:
     judge_usd: float
 
     @property
+    def alerts(self) -> int:
+        return self.per_monitor.total()
+
+    @property
     def again(self) -> int:
         return sum(page.sent for page in self.later)
 
     def lost(self, base: set[News], labels: Sequence["LaterLabel"]) -> int:
-        """News of `base` that is not found, although a page held back would have added it."""
+        """News of `base` that is not found, although a page held back would have added it. News
+        that is found counts as kept, even if a later page about it was wrongly held back."""
         adds = {(x.monitor_id, x.event_id) for x in labels if not x.sent and x.adds}
         missed = {
             (page.monitor_id, page.news)
@@ -164,7 +169,7 @@ def outcome(
     return Outcome(
         path=path,
         found=found,
-        alerts=len(mine),
+        per_monitor=Counter(a.monitor_id for a in mine),
         correct=sum(news.get(key) is not None for key in alerts),
         unlabelled=sum(key not in news for key in alerts),
         later=later,
@@ -227,20 +232,61 @@ COLUMNS = (
     *("judge $", "repeats", "held back", "had news", "lost"),
 )
 EXPLAINED = """
-gone: news of the first run without a correct alert here, by the labeller's groups.
+gone: news of the first run on the same path without a correct alert here, by the labeller's groups.
 again: correct alerts about an event that the monitor had been told about. equal: their share of
   the correct alerts, every monitor alike.
 judged, copies: pages that the judge read, and near-copies that it did not have to read.
 repeats: those of `again` that added nothing for the user.
-held back: wanted pages not sent, after an alert about the event or in the same story. had news:
-  those that would have added something. lost: news that is gone although such a page told it."""
+held back: wanted pages not sent, after an alert about the event or in the same story. Only pages
+  with a blind label count, so a run that was not labelled itself shows too few. had news: those
+  that would have added something. lost: news that is gone although such a page told it."""
+
+
+def _repeats(result: Outcome, labels: Sequence[LaterLabel], order: Sequence[str]) -> np.ndarray:
+    """Per monitor: alerts that added nothing, and all alerts."""
+    repeated = Counter(x.monitor_id for x in labels if x.sent and x.adds is False)
+    return np.array([(repeated[m], result.per_monitor[m]) for m in order])
+
+
+def intervals(
+    results: Sequence[tuple[str, Outcome, Sequence[LaterLabel]]],
+    monitors: Collection[str],
+    *,
+    bootstrap_samples: int,
+    confidence: float,
+    seed: int,
+) -> str:
+    """Repeats as a share of all alerts, and against the same path of the first run. Whole
+    monitors are resampled, because a few of them get most repeats."""
+    order = sorted(monitors)
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(order), (bootstrap_samples, len(order)))
+    tail = [(1 - confidence) / 2, (1 + confidence) / 2]
+    bases: dict[PathName, np.ndarray] = {}
+    lines = [f"repeats, with {confidence:.0%} bootstrap intervals over monitors:"]
+    for name, x, labels in results:
+        counts = _repeats(x, labels, order)
+        repeated, sent = counts.sum(axis=0)
+        drawn = counts[picks].sum(axis=1)
+        low, high = np.quantile(drawn[:, 0] / np.maximum(drawn[:, 1], 1), tail)
+        line = f"  {name} {x.path}: {repeated} of {sent} alerts"
+        line += f" ({repeated / max(sent, 1):.0%} [{low:.0%}, {high:.0%}])"
+        base = bases.setdefault(x.path, counts)
+        if base is not counts:
+            change = counts[:, 0] - base[:, 0]
+            low, high = np.quantile(change[picks].sum(axis=1), tail)
+            line += f", {change.sum():+d} [{low:+.0f}, {high:+.0f}], fewer for "
+            line += f"{(change < 0).sum()} monitors and more for {(change > 0).sum()}"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def report(results: Sequence[tuple[str, Outcome, Sequence[LaterLabel] | None]]) -> str:
     """One line per run and path."""
-    base = results[0][1].found
+    bases: dict[PathName, set[News]] = {}
     rows: list[tuple[str, ...]] = [("", *COLUMNS)]
     for name, x, labels in results:
+        base = bases.setdefault(x.path, x.found)
         asked = ("-", len(x.later) - x.again, "-", "-")
         if labels is not None:
             asked = (

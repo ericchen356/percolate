@@ -72,7 +72,7 @@ class EventDropped(Base):
 
 class StoryAssigned(Base):
     type: Literal["story_assigned"] = "story_assigned"
-    tier: Literal["new", "near_copy", "cluster"]
+    tier: Literal["new", "near_copy", "same_page", "cluster"]
     similarity: float
     copy_group: str
 

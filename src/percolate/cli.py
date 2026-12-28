@@ -466,6 +466,15 @@ def stories(
     typer.echo(
         telling.report([(run.name, x, a) for (run, x), a in zip(rows, answers, strict=True)])
     )
+    typer.echo(
+        telling.intervals(
+            [(run.name, x, a) for (run, x), a in zip(rows, answers, strict=True)],
+            covered,
+            bootstrap_samples=config.eval.bootstrap_samples,
+            confidence=config.eval.confidence,
+            seed=config.seed,
+        )
+    )
     failed = sum(x.adds is None for found in answers for x in found)
     typer.echo(
         f"{failed} pages without a usable answer; model calls: {calls.live} live "

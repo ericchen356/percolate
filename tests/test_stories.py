@@ -78,6 +78,6 @@ def test_an_edit_stays_in_the_story_of_its_page(stories):
     page = stories.assign(change("a", 0, "one", url="https://x"), towards(0))
     stories.assign(change("b", 1, "two"), towards(90))
     edit = stories.assign(change("c", 2, "three", url="https://x", is_update=True), towards(90))
-    assert edit.story_id == page.story_id
+    assert (edit.tier, edit.story_id) == ("same_page", page.story_id)
     late = change("d", 60, "four", url="https://x", is_update=True)
     assert stories.assign(late, towards(45)).tier == "new"

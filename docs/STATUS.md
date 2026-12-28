@@ -1,20 +1,21 @@
 # Status
 
-- **Milestone:** M2 Push path and E1. Plans with all results: `docs/plans/M2.md`, `docs/plans/ranker.md`, `docs/plans/recall.md`. M0 and M1 are closed.
-- **Done:** pull fixes `79bc82c`; monitor index, cross-encoder, calibrator, stored results `5235122`; fit on dev monitors `6c5b8df`, `35e3f2c`; blind labels and report `154eace`, `a7fe9e3`; no limit of 50 monitors per change `4c042e4`; first result `2d63f67`, corrected `4368e7a`, `3fb5d33`. All on `main`. Pushed only up to `53daac4`.
-- **Result:** `docs/results/README.md`. Push finds 86 of the 92 pieces of news on 200 fresh monitors, 0.93 [0.88, 0.98] (D-034, `docs/plans/recall.md`). The target of 95% is **narrowly missed**. It is an upper estimate, because the pool uses the gate's models. Gated pull finds the same. Precision 0.84, but 55 of the 141 correct alerts repeat news already sent. A model wrote the labels, and no person has checked them. Push alerts in 1.8 s at the median, hourly pull in 31 min. 1,000 monitors and 48 hours cost $10.6 against $34.5 for gated pull at the assumed $0.50 per 1,000 searches, on 9.3% of the feed, and $113 against $137 at the full rate (D-030). At the measured compute of a search both cost the same (D-032).
-- **In progress:** nothing. Reviewer and verifier pass on `e6df96d`, eval-auditor on `f691e8e`. Afterwards only their small remarks were taken in, covered by `check.sh`.
+- **Milestone:** M3 Full, story clustering built. Plan and results: `docs/plans/stories.md`. M0, M1 and M2 (push path and E1: `docs/plans/M2.md`, `ranker.md`, `recall.md`) are closed.
+- **Done:** all of the above on `main`, pushed only up to `53daac4`. Stories: `1118def` and the commits after it.
+- **Result, push against pull:** `docs/results/README.md`. Push finds 86 of the 92 pieces of news on 200 reference monitors, 0.93 [0.88, 0.98] (D-034). The target of 95% is **narrowly missed**, and it is an upper estimate, because the pool uses the gate's models. Gated pull finds the same. Push alerts in 1.8 s at the median, hourly pull in 31 min. 1,000 monitors and 48 hours cost $10.6 against $34.5 for gated pull at the assumed $0.50 per 1,000 searches, on 9.3% of the feed, and $113 against $137 at the full rate (D-030). At the measured compute of a search both cost the same (D-032). These runs used the stand-in for stories.
+- **Result, stories:** `docs/results/stories.md` (D-035). On the same monitors the same 86 pieces of news are found. Alerts that add nothing new fall from 27 of 167 to 13 of 147. At least 7 pages held back would have added something. The aim of about 0 duplicates is not reached.
+- **In progress:** nothing.
 - **Next:**
-  1. Story clustering, planned in `docs/plans/stories.md` and waiting for Eric's approval. The stand-in put 1 of 907 pairs of alerts about the same event into one story.
-  2. The judge is 97% of push's cost. A cheaper step before it would lower the cost of both paths more than another change of the gate.
-  3. The router, then the crossover sweep.
-- **How to verify:** `/prove`. Last result: `check.sh` ALL PASSED (371 tests); invariants PASS on `runs/news1000`, `runs/pool_ref2`, `runs/news48_fit_wide`, `runs/tiny_cut79`.
-- **Machine state that is not in git:** the judge cache and model results in `.cache/percolate`, the news slices in `data/raw/news48*`, the CUDA environment in `.cache/venv-gpu` (the large runs start from it), all of `runs/`. Rebuilding everything costs about $48. The first replay of the tiny fixture with the new model takes 4 minutes on the CPU, later ones read the stored scores. The API key expires on 2027-01-22.
+  1. The judge is 97% of push's cost. A cheaper step before it would lower the cost of both paths more than another change of the gate.
+  2. The router, then the crossover sweep. Both need a plan first.
+  3. One live adapter.
+- **How to verify:** `/prove`. Last result: `check.sh` ALL PASSED (384 tests); invariants PASS on `runs/ref2_stories`, `runs/tiny_stories`, `runs/news1000`.
+- **Machine state that is not in git:** the judge cache and model results in `.cache/percolate`, the news slices in `data/raw/news48*`, the CUDA environment in `.cache/venv-gpu` (the large runs start from it), all of `runs/`. Rebuilding everything costs about $51. The first replay of the tiny fixture with the new model takes 4 minutes on the CPU, later ones read the stored scores. The API key expires on 2027-01-22.
 
 ## Open questions for Eric
 
-- **Spend.** About $47.90 of the approved $53 is used.
-- **Check labels.** The gate rests on blind labels of 250 monitors (`runs/news48_fit_wide/blind_labels.jsonl`), and the result on those of 200 (`runs/news1000/blind_labels.jsonl`, 288 pages). The 156 fixture labels (`runs/label_check_dev.md`, `runs/label_check_heldout.md`) matter less than before, but are still unchecked.
+- **Spend.** About $51.20 of the approved $53 is used. The next steps need a new amount.
+- **Check labels.** The gate rests on blind labels of 250 monitors (`runs/news48_fit_wide/blind_labels.jsonl`), and the result on those of 200 (`runs/news1000/blind_labels.jsonl`, 288 pages). Whether later pages add something is in `later_pages.jsonl` of `runs/news1000`, `runs/ref2_stories` and `runs/st_92`. The 156 fixture labels (`runs/label_check_dev.md`, `runs/label_check_heldout.md`) matter less than before, but are still unchecked.
 - Push `main` to the remote?
 
 ## Contract requests
@@ -34,7 +35,9 @@ None.
 - One search carries up to six query texts for the price of one. Favours pull.
 
 **M3**
-- Stories come from word overlap, which splits events. Duplicate alerts cannot be reported before real clustering.
+- Stories still split events: of 910 pairs of pages about one event, 399 share a story. A looser cut loses news, because the judge often calls a page old if it sees facts of a similar event. Telling the judge that the facts may be about another event could help, but any change of its prompt means paying for all calls again.
+- Pages whose text is only site boilerplate count as near-copies, so the judge skips them: 22 of 873 skips on the reference. Pages without Latin letters would too.
+- `docs/percolate-architecture.png` still says MinHash. Its script needs `rsvg-convert`, which this machine does not have.
 - `mark_event` runs before judging, so a crash in the live pipeline could lose an alert. An alert cites one article only.
 - asyncio needs a localhost socket on Windows, which the test socket block forbids. That test is skipped there.
 

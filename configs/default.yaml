@@ -54,7 +54,7 @@ rerank:                      # the gate of push and gated pull
 stories:
   window_hours: 48
   near_copy_similarity: 0.8  # share of three-word sequences; the judge skips a copy
-  cluster_similarity: 0.92   # of title and lead (E5); 0.90 lost 5 of 186 pieces of news (D-035)
+  cluster_similarity: 0.92   # of title and lead (E5); at 0.90, 5 of 186 pieces of news were lost (D-035)
 
 state:
   ttl_days: 30

@@ -468,17 +468,14 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
 
 
 def _later(run: Run) -> str:
-    """What the labeller said about them, if `percolate stories --ask` has read this run."""
-    found = stories.load(run)
-    if found is None:
+    """What the labeller said about them, if `percolate stories --ask` has read this run. Pages
+    held back are not quoted: most have no label unless the run itself was labelled."""
+    sent = [x for x in stories.load(run) or () if x.path == "push" and x.sent]
+    if not sent:
         return "Some report a later development."
-    push = [x for x in found if x.path == "push"]
-    sent, held = ([x for x in push if x.sent == side] for side in (True, False))
     return (
         f"Of {len(sent)} such alerts, {sum(x.adds is True for x in sent)} added something new for "
-        f"the user, by another blind label. Push held back {len(held)} further wanted pages about "
-        f"news already sent, and {sum(x.adds is True for x in held)} of those would have added "
-        "something."
+        "the user, by another blind label."
     )
 
 

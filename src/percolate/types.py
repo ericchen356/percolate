@@ -66,7 +66,7 @@ class Monitor(Record):
 
 class StoryAssignment(Record):
     story_id: str
-    tier: Literal["new", "near_copy", "cluster"]
+    tier: Literal["new", "near_copy", "same_page", "cluster"]
     similarity: float
     copy_group: str  # first event of this near-copy group
 

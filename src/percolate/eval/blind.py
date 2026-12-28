@@ -3,7 +3,7 @@ path sent an alert.
 
 It reads every page that any path alerted on, for the monitors that all paths ran, mixed with
 pages that the judge turned down (controls). It then groups the wanted pages of a monitor by
-event, because the pipeline's own stories come from a word-overlap stand-in that splits events.
+event, because the pipeline's own stories can split an event.
 Recall against these labels is pooled: news that no path alerted on is not in it. The share of
 wanted pages among the controls shows how much that may hide.
 """

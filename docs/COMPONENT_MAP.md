@@ -172,11 +172,11 @@ Every stage has a real implementation. The fakes serve the tests.
 
 ## src/percolate/push/stories.py
 - Role: groups changes by event, for every path (D-035): near-copies by their words and numbers, then the nearest earlier change by embedding. `overlap.py` holds the word sets.
-- Run alone: `percolate stories <run>... --labels <blind-labelled run> [--ask]` compares groupings (`eval/stories.py`)
+- Run alone: `percolate stories <run>... --labels <blind-labelled run> [--ask]` compares groupings (`eval/stories.py`). `scripts/story_signals.py` compares signals and ways of joining on the labelled pairs.
 - Config keys: `stories`. `configs/fit_stories.yaml` is the overlay of the runs that the threshold was chosen on.
 - Ledger events: none (`ingest` logs `story_assigned`)
 - Tests: `test_stories.py`, `test_story_eval.py`
-- Traps: Joining different events loses news, because the judge often calls a page old news if it sees facts of a similar event. Only the first vector counts (title and lead). Changes must arrive in time order, or a late one can join a story from its future. `--ask` costs about $0.006 per page.
+- Traps: Joining different events loses news, because the judge often calls a page old news if it sees facts of a similar event. Only the first vector counts (title and lead). Near-copies are found by Latin words and digits only, and pages whose text is only site boilerplate look like copies of each other (22 of 873 skips on the reference). Changes must arrive in time order, or a late one can join a story from its future. `--ask` costs about $0.006 per page.
 - Status: real
 
 ## src/percolate/pull/cron.py

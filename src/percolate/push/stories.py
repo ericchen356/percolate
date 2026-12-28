@@ -1,9 +1,9 @@
 """Groups changes by event (context doc §11.7). All paths share the result (D-012).
 
-A story decides which facts the judge is told were already sent. Two events in one story cost
-little: the judge still sees that a page says something else. One event in two stories costs a
-repeated alert. So the threshold is loose, and the near-copy check, which skips the judge, is
-strict.
+A story decides which facts the judge is told were already sent. One event in two stories costs a
+repeated alert. Two events in one story cost news: the judge often calls a page old if it sees the
+facts of a similar event. So the threshold is strict (D-035), and so is the near-copy check, which
+skips the judge.
 """
 
 from datetime import timedelta
@@ -69,16 +69,17 @@ class NearestStoryClusterer:
 
         similarity = np.where(recent, self._vectors.used @ vector, -1.0)
         best = int(similarity.argmax())  # the earliest of equals
+        tier = "cluster"
         own = self._pages.get(event.url)
         if event.is_update and own is not None and recent[own]:
             # An edit carries only its changed paragraph, which can look like nothing before it.
             # It still belongs to its page, so the facts sent about that page stay known.
-            best = own
-        elif similarity[best] < self._config.cluster_similarity:
+            best, tier = own, "same_page"
+        elif not similarity[best] >= self._config.cluster_similarity:  # also true for NaN
             return None
         return StoryAssignment(
             story_id=self._stories[best].story_id,
-            tier="cluster",
+            tier=tier,
             similarity=float(similarity[best]),
             copy_group=event.event_id,
         )
