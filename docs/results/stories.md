@@ -21,7 +21,7 @@ Gated pull sends the same alerts, finds the same news and holds back the same pa
 
 - **No piece of news is lost, out of 86.** With so few, on 46 monitors, a loss of 4% or a little more cannot be excluded.
 - **The aim of the design, about 0 duplicates, is not reached.** 5 of the 13 repeats left are on one monitor, about one trade agreement. A looser grouping sends fewer alerts about events already told, but on the fitting monitors it lost news: the judge often calls a page old news if it is shown facts about a similar event.
-- **At least 7 of 21 pages held back had something new**, such as a sentence in a court case that the monitor knew about, or two more countries hit by an attack. Only pages that an earlier run had alerted on can count as wanted. 30 more pages that the judge turned down and 53 near-copies, in stories already alerted on, have none. For the stand-in no such page has a label, so its loss is not known.
+- **At least 7 of 21 pages held back had something new**, such as a sentence in a court case that the monitor knew about, or two more countries hit by an attack. Only pages that an earlier run had alerted on can count as wanted. 30 more pages that the judge turned down and 53 near-copies, in stories already alerted on, have no label. For the stand-in no such page has a label, so its loss is not known.
 - **Grouping does not make the judge cheaper.** Only near-copies skip the judge, and the stand-in found the same ones.
 - Earlier results said that 55 of 141 alerts repeat news. By this closer look, 28 of those 55 told something new.
 
