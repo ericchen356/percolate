@@ -26,6 +26,7 @@ from percolate.push.monitor_index import FlatMonitorIndex
 from percolate.push.pipeline import PushMatcher
 from percolate.push.rerank import CrossEncoderReranker
 from percolate.push.store import ResultStore, StoredEmbedder, StoredReranker
+from percolate.push.stories import NearestStoryClusterer
 from percolate.stream.diff import BlockDiffer
 from percolate.stream.ingest import IngestedEvent, Ingestor
 from percolate.types import (
@@ -54,7 +55,6 @@ from percolate.types import (
 )
 
 ALL_PATHS: tuple[PathName, ...] = ("push", "pull", "pull_gated")
-NOT_BUILT = {"story_clusterer"}  # stages that have no real implementation yet
 
 
 @dataclass(frozen=True)
@@ -95,8 +95,6 @@ def build_components(
 ) -> Components:
     kinds = config.components
     real = {name for name, kind in kinds.model_dump().items() if kind == "real"}
-    if missing := sorted(real & NOT_BUILT):
-        raise NotImplementedError(f"no real implementation yet for: {', '.join(missing)}")
     stories = config.stories
     store = ResultStore(ROOT / config.paths.cache / "models.sqlite", stopwatch) if real else None
     return Components(
@@ -119,8 +117,12 @@ def build_components(
             if kinds.calibrator == "real"
             else fakes.FakeCalibrator()
         ),
-        story_clusterer=fakes.FakeStoryClusterer(
-            stories.window_hours, stories.near_copy_similarity, stories.cluster_similarity
+        story_clusterer=(
+            NearestStoryClusterer(stories)
+            if kinds.story_clusterer == "real"
+            else fakes.FakeStoryClusterer(
+                stories.window_hours, stories.near_copy_similarity, stories.cluster_similarity
+            )
         ),
         sent_state=(
             SqliteSentState(config.state.ttl_days)
@@ -277,6 +279,7 @@ def judge_and_events(
     fast = config.components.model_copy(
         update={
             "embedder": "fake",
+            "story_clusterer": "fake",  # it needs the embeddings
             "doc_index": "fake",
             "reranker": "fake",
             "calibrator": "fake",

@@ -6,17 +6,16 @@ something repeatable. No result from a fake says anything about push against pul
 
 import difflib
 import re
-from array import array
 from collections import defaultdict
-from collections.abc import Collection, Hashable, Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from typing import Literal
 
 import numpy as np
-from numpy.typing import NDArray
 
 from percolate import ids
 from percolate.config import Config
+from percolate.overlap import Overlap, numbers, overlap, words
 from percolate.types import (
     ChangeEvent,
     DocHit,
@@ -30,36 +29,6 @@ from percolate.types import (
     Vectors,
     Verdict,
 )
-
-_STOPWORDS = frozenset(
-    "a an and any are as at be by for from has have in into is it its new of on or that the "
-    "their this to was were what when which who will with".split()
-)
-
-
-def words(text: str) -> list[str]:
-    """Lower-case content words, with plural and possessive endings removed."""
-    found = re.findall(r"[$£€]?\d[\d.,]*\d|[$£€]?\d|[a-z]+", text.lower().replace("’", "'"))
-    kept = [w for w in found if w not in _STOPWORDS and (len(w) > 1 or not w.isalpha())]
-    return [w[:-1] if len(w) > 3 and w.endswith("s") and w[-2] != "s" else w for w in kept]
-
-
-def numbers(text: str) -> set[str]:
-    return {w for w in words(text) if any(c.isdigit() for c in w)}
-
-
-def overlap(query: str, text: str) -> float:
-    """Share of the query's words that occur in the text."""
-    wanted = set(words(query))
-    return len(wanted & set(words(text))) / len(wanted) if wanted else 0.0
-
-
-def jaccard(a: set, b: set) -> float:
-    return len(a & b) / len(a | b) if a | b else 0.0
-
-
-def containment(part: set, whole: set) -> float:
-    return len(part & whole) / len(part) if part else 0.0
 
 
 class FakeDiffer:
@@ -135,30 +104,6 @@ class FakeCalibrator:
         return [min(max(s, 0.0), 1.0) for s in scores]
 
 
-class _Overlap:
-    """How many items a set shares with each earlier set, without comparing them one by one."""
-
-    def __init__(self) -> None:
-        self._holders: dict[Hashable, array[int]] = {}
-        self._sizes: array[int] = array("q")
-
-    def shared(self, items: set) -> NDArray[np.int64]:
-        rows = [np.array(self._holders[x], dtype=np.int64) for x in items if x in self._holders]
-        return np.bincount(np.concatenate(rows or [_NONE]), minlength=len(self._sizes))
-
-    def jaccard(self, items: set) -> NDArray[np.float64]:
-        shared = self.shared(items)
-        return shared / np.maximum(len(items) + np.array(self._sizes) - shared, 1)
-
-    def add(self, items: set) -> None:
-        for item in items:
-            self._holders.setdefault(item, array("q")).append(len(self._sizes))
-        self._sizes.append(len(items))
-
-
-_NONE = np.empty(0, dtype=np.int64)
-
-
 class FakeStoryClusterer:
     """Near-copies share almost all three-word sequences and every number."""
 
@@ -168,7 +113,7 @@ class FakeStoryClusterer:
         self._cluster = cluster
         self._members: list[tuple[ChangeEvent, StoryAssignment, set[str]]] = []
         self._pages: dict[str, list[int]] = defaultdict(list)  # members of each URL
-        self._bags, self._shingles = _Overlap(), _Overlap()
+        self._bags, self._shingles = Overlap(), Overlap()
 
     def assign(self, event: ChangeEvent, vectors: Vectors) -> StoryAssignment:
         text = f"{event.title} {event.new_text}"

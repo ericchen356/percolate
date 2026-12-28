@@ -83,15 +83,17 @@ class TestTraps:
         assert found[0].story_id == found[1].story_id
 
 
-@pytest.mark.xfail(strict=True, reason="needs real story clustering (M3)")
-def test_same_story_in_other_words_alerts_once():
+@pytest.mark.live
+@pytest.mark.xfail(strict=True, reason="similarity 0.89, and a cut below 0.92 loses news (D-035)")
+def test_same_story_in_other_words_alerts_once(socket_enabled):
     reworded = page(
         "blog.example/post",
         90,
         "Warehouse startup Acme AI lands fresh funding",
         "Sequoia is backing the maker of logistics tools, which raises twenty million dollars.",
     )
-    assert len(alerts(replay(ACME_PAGE, reworded), "push")) == 1
+    result = runner.replay([FILLER, ACME_PAGE, reworded, END], [ACME], load_config(), ["push"])
+    assert [a.sources for a in result.alerts] == [(ACME_PAGE.url,)]
 
 
 @pytest.mark.live
@@ -340,8 +342,6 @@ def test_bad_input_is_rejected():
         replay(monitors=[ACME, ACME])
     with pytest.raises(ValueError, match="positive: acme-funding"):
         replay(monitors=[ACME.model_copy(update={"schedule": timedelta(0)})])
-    with pytest.raises(NotImplementedError, match="story_clusterer"):
-        replay(components={"story_clusterer": "real"})
 
 
 def test_operations_are_counted_once_per_unit_of_work():

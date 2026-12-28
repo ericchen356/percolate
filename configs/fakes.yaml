@@ -17,5 +17,8 @@ match:
 rerank:
   tau: 0.5                   # the fake score is a share of shared words
 
+stories:
+  cluster_similarity: 0.5    # share of words, for the word-overlap stand-in
+
 judge:
   prompt_version: fake-1

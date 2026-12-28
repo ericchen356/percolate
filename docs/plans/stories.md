@@ -1,6 +1,6 @@
 # Plan: real story clustering
 
-Status: **proposed, 2026-12-26.** Not approved yet.
+Status: **approved by Eric, 2026-12-28**, with following the recommendations.
 
 ## Goal
 
@@ -28,6 +28,14 @@ E5 at 0.91 joins 45% of the pairs with 94% precision, at 0.88 it is 60% with 80%
 3. Both paths use the same stories, as now (D-012). A story never depends on the path, the monitor or the clock.
 4. The report gives repeated alerts per path. An alert about a later development counts as a repeat only if the labeller says that it adds nothing. That needs a new label.
 
+## Amendment to rule 2, before any label on later pages existed
+
+The runs at 0.86, 0.88 and 0.90 had shown that the judge does not always tell two events apart when it gets the facts of another one: 18, 14 and 7 of 186 pieces of news were lost, counted by the labeller's groups. Reading the seven showed two kinds. Some were real losses (a second meeting at the same summit). In others the user had been told already: the EU-India trade deal was lost by the count, while the alerts sent before held the signing, filed by the labeller under another event.
+
+So rule 4's question also decides about lost news. For every wanted page that was held back, the labeller gets what this monitor was told before in the same story or about the same event, and says whether the page adds something. It does not learn whether the page was sent. **A piece of news is lost if one of its held-back pages would have added something.** The limit stays at 1%, which is one piece of 186. The count by groups alone is reported next to it. Two stricter thresholds, 0.92 and 0.94, are added.
+
+This was changed after seeing results on the fitting monitors, so it is a choice made on them, like the threshold. The reference is still untouched.
+
 ## Slices
 
 | # | Slice | Check | Spend |
@@ -37,6 +45,42 @@ E5 at 0.91 joins 45% of the pairs with 94% precision, at 0.88 it is 60% with 80%
 | 3 | Compare the signals: E5, the gate's cross-encoder read page against page, both with shared names and numbers | The command of slice 1, on the fitting monitors | none |
 | 4 | Fit the threshold by rule 2, and replay both paths | Invariants; news lost is at most 1% | under $1 |
 | 5 | Label later developments, one look at the reference, E5 | Verifier, reviewer, eval-auditor | about $2 |
+
+## Results on the fitting monitors
+
+**Signals** (3,929 pairs of wanted pages of one monitor, 910 about the same event; combinations by logistic regression, tested on other monitors than fitted):
+
+| Signal | AUC | Average precision |
+|---|---|---|
+| E5 similarity | 0.90 | 0.80 |
+| gte cross-encoder, page against page | 0.81 | 0.60 |
+| Shared names | 0.80 | 0.61 |
+| Shared numbers | 0.56 | 0.28 |
+| E5 with the cross-encoder | 0.89 | 0.75 |
+| E5 with names and numbers | 0.90 | 0.79 |
+
+Nothing adds to E5, so it is the only signal. Joining the story of the nearest earlier page does as well as the nearest story centre, and stories do not chain up: at 0.88 the largest holds 181 of 9,677 pages.
+
+**Threshold.** The same gate, push alone, the stand-in as the base:
+
+| Cut | News found | Gone by the labeller's groups | Lost by the amended rule | Correct alerts | About news already told |
+|---|---|---|---|---|---|
+| stand-in | 186 | | | 351 | 165 |
+| 0.94 | 186 | 0 | 0 | 299 | 113 |
+| **0.92** | 184 | 2 | **0** | 279 | 95 |
+| 0.90 | 179 | 7 | 5 | 249 | 70 |
+| 0.88 | 172 | 14 | not asked | 229 | 57 |
+| 0.86 | 168 | 18 | not asked | 215 | 47 |
+
+- **0.92 is chosen (D-035).** By the rule as first written, with the count by groups, it would have been 0.94.
+- 0.88 and 0.86 were not asked about, because 0.90 already fails.
+- Of the 95 later alerts at 0.92, the labeller finds something new in 57 and nothing in 38. Of 73 wanted pages held back, 12 would have added something.
+- Judge calls do not fall: only near-copies skip the judge, and the stand-in already found the same 699 of them.
+- MinHash is not used. The word sequences of a page are compared exactly through an inverted index, which takes about 1 ms per page together with the similarity.
+
+## The look at the reference (fixed before the run)
+
+Push and gated pull run once on the 200 reference monitors with 0.92. The base is `runs/news1000`, which has the same gate and the stand-in. Reported are news found, gone and lost, repeats, and held-back pages that had news, for both paths. Nothing is changed after it.
 
 ## Risks
 

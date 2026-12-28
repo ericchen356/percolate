@@ -24,6 +24,7 @@ from percolate.eval import judge_check as checking
 from percolate.eval import label_sheet as sheets
 from percolate.eval import rankers as ranking
 from percolate.eval import report as reporting
+from percolate.eval import stories as telling
 from percolate.eval.labels import load_labels
 from percolate.eval.split import freeze_split as freezing
 from percolate.eval.split import load_split
@@ -414,6 +415,61 @@ def blind_label(
         f"{len(news)} pieces of news for {len(shared)} monitors; {failed} pages without a usable "
         f"answer, counted as not wanted; model calls: "
         f"{calls.live} live (${calls.spent_usd:.4f}), {calls.cached} from the cache"
+    )
+
+
+@app.command()
+def stories(
+    runs: Annotated[list[Path], typer.Argument(help="Runs to compare, the first as the base.")],
+    labels: Annotated[Path, typer.Option(help="The run whose blind labels name the events.")],
+    ask: Annotated[
+        bool, typer.Option("--ask", help="Let a model say whether each later page adds something.")
+    ] = False,
+) -> None:
+    """Compare groupings into stories: news lost, and alerts about news already told."""
+    config = load_config()
+    source = _load(labels)
+    loaded = [_load(run) for run in runs]
+    try:
+        covered, news = telling.read_labels(source)
+        rows = [
+            (run, telling.outcome(run, path, covered, news, config.prices))
+            for run in loaded
+            for path in run.summary["paths"]
+        ]
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+    if not ask:
+        typer.echo(telling.report([(run.name, result, None) for run, result in rows]))
+        return
+    folder = _fixture(Path(source.summary["fixture"]))
+    monitors = {m.monitor_id: m for m in load_monitors(folder / "monitors.jsonl")}
+    _, items = runner.judge_and_events(load_pages(folder / "pages.jsonl"), source.config)
+    events = {event_id: item.event for event_id, item in items.items()}
+    calls = runner.build_model_calls(config, runner.build_stopwatch(config), purpose="blind")
+    with _model_errors():
+        answers = [
+            telling.label(
+                result.later, monitors, events, config.eval.blind, calls, config.judge.concurrency
+            )
+            for _, result in rows
+        ]
+    for run in loaded:
+        mine = [
+            x
+            for (other, _), found in zip(rows, answers, strict=True)
+            if other is run
+            for x in found
+        ]
+        telling.save(mine, run)
+    typer.echo(
+        telling.report([(run.name, x, a) for (run, x), a in zip(rows, answers, strict=True)])
+    )
+    failed = sum(x.adds is None for found in answers for x in found)
+    typer.echo(
+        f"{failed} pages without a usable answer; model calls: {calls.live} live "
+        f"(${calls.spent_usd:.4f}), {calls.cached} from the cache"
     )
 
 

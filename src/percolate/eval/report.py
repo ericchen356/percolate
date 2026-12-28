@@ -14,7 +14,7 @@ from typing import Any
 
 from percolate import ledger
 from percolate.config import ROOT, Prices
-from percolate.eval import blind, compare, cost_model, metrics
+from percolate.eval import blind, compare, cost_model, metrics, stories
 from percolate.push.calibrate import Calibration
 from percolate.rundir import Run
 
@@ -25,10 +25,6 @@ POOL = "pool"  # stands among the paths for the run that recall is counted again
 
 # Each limit with the side it favours. The run's own numbers are not repeated here.
 LIMITS = (
-    "Stories are grouped by a word-overlap stand-in, the same one on every path. It "
-    "splits most events, so monitors get the same news more than once and all paths pay for about "
-    "the same extra judge calls. Recall does not use these groups: the labeller grouped the wanted "
-    "pages by event.",
     "Recall is pooled: it counts news that at least one path alerted on. News that all paths "
     "missed is not in it, so the true recall of every path is lower. The control pages bound the "
     "news that the judge turned down, but only among the pages that it read.",
@@ -59,6 +55,15 @@ LIMITS = (
 )
 
 
+STORIES = {
+    "fake": "Stories are grouped by a word-overlap stand-in, the same one on every path. It "
+    "splits most events, so monitors get the same news more than once and all paths pay for about "
+    "the same extra judge calls. Recall does not use these groups: the labeller grouped the wanted "
+    "pages by event.",
+    "real": "Every path groups pages into the same stories, by the similarity of their "
+    "embeddings. An event that is split over two stories can be told twice. Recall does not use "
+    "these groups: the labeller grouped the wanted pages by event.",
+}
 UNGATED = (
     "Ungated pull judges the most pages and so finds nearly the whole pool by construction. Its "
     "latency covers only its sample of the monitors, the others cover all."
@@ -421,7 +426,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         lines += [
             f"{again} of push's {sent} alerts about wanted news repeat news that it had already "
             "sent to the same monitor, by the labeller's grouping. Precision counts them as "
-            "right. Some report a later development. Real story clustering is not built yet.",
+            f"right. {_later(run)}",
             "",
         ]
     lines += _control_section(result)
@@ -454,11 +459,27 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "## What limits this result",
         "",
         f"- {_threshold(run, view)}",
+        f"- {STORIES[run.config.components.story_clusterer]}",
         *(f"- {limit}" for limit in LIMITS),
         *([f"- {UNGATED}"] if "pull" in view.paths else []),
         "",
     ]
     return "\n".join(lines)
+
+
+def _later(run: Run) -> str:
+    """What the labeller said about them, if `percolate stories --ask` has read this run."""
+    found = stories.load(run)
+    if found is None:
+        return "Some report a later development."
+    push = [x for x in found if x.path == "push"]
+    sent, held = ([x for x in push if x.sent == side] for side in (True, False))
+    return (
+        f"Of {len(sent)} such alerts, {sum(x.adds is True for x in sent)} added something new for "
+        f"the user, by another blind label. Push held back {len(held)} further wanted pages about "
+        f"news already sent, and {sum(x.adds is True for x in held)} of those would have added "
+        "something."
+    )
 
 
 def _threshold(run: Run, view: compare.View) -> str:

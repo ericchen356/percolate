@@ -1,0 +1,14 @@
+# Overlay for the runs that the story threshold is chosen on: push with the real gate on the 250
+# fitting monitors. Add an overlay with stories.cluster_similarity, or components.story_clusterer:
+# fake for the word-overlap stand-in with its own threshold of 0.5.
+paths:
+  fixtures: data/raw
+embed:
+  device: cuda
+rerank:
+  device: cuda
+match:
+  top_k: 2000
+judge:
+  concurrency: 128
+  max_spend_usd: 3           # each run, with room for the calls in flight; part of the total of $53 (docs/plans/stories.md)

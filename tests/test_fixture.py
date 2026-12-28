@@ -9,7 +9,7 @@ from percolate import ids, invariants, rundir, runner
 from percolate.config import ROOT
 from percolate.eval.labels import load_labels
 from percolate.eval.split import load_split, split_monitors
-from percolate.fakes import jaccard, words
+from percolate.overlap import jaccard, words
 from percolate.stream.replay import load_monitors, load_pages
 
 TINY = ROOT / "tests/fixtures/tiny"

@@ -148,16 +148,16 @@ def pairs(runs: Sequence[Run], monitors: Collection[str], controls: int, seed: i
 def body(monitor: Monitor, event: ChangeEvent, config: Blind) -> dict[str, Any]:
     """The request. It holds nothing about the paths, the judge or whether an alert was sent."""
     asked = {"query": monitor.query, "example_headlines": list(monitor.examples)}
-    text = f"{json.dumps(asked, ensure_ascii=False, indent=1)}\n\n{_page(event)}"
-    return _request(SYSTEM, SCHEMA, text, config)
+    text = f"{json.dumps(asked, ensure_ascii=False, indent=1)}\n\n{quoted(event)}"
+    return request(SYSTEM, SCHEMA, text, config)
 
 
 def group_body(events: Sequence[ChangeEvent], config: Blind) -> dict[str, Any]:
-    pages = [f"Page {number}\n{_page(event)}" for number, event in enumerate(events, start=1)]
-    return _request(GROUP_SYSTEM, GROUP_SCHEMA, "\n\n".join(pages), config)
+    pages = [f"Page {number}\n{quoted(event)}" for number, event in enumerate(events, start=1)]
+    return request(GROUP_SYSTEM, GROUP_SCHEMA, "\n\n".join(pages), config)
 
 
-def _page(event: ChangeEvent) -> str:
+def quoted(event: ChangeEvent) -> str:
     page = {
         "title": event.title,
         "seen": event.time_seen.isoformat(),
@@ -169,7 +169,7 @@ def _page(event: ChangeEvent) -> str:
     return f"<page>\n{quoted}\n</page>"
 
 
-def _request(system: str, schema: dict[str, Any], text: str, config: Blind) -> dict[str, Any]:
+def request(system: str, schema: dict[str, Any], text: str, config: Blind) -> dict[str, Any]:
     return {
         "model": config.model,
         "max_tokens": config.max_tokens,
