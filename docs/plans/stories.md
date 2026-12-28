@@ -19,7 +19,7 @@ First look at the signal, on 3,906 pairs from the same monitor:
 | E5 similarity of the pages | 0.90 | 0.80 |
 | Shared words | 0.83 | 0.64 |
 
-E5 at 0.91 joins 45% of the pairs with 94% precision, at 0.88 it is 60% with 80%. So E5 alone will not reach "about 0 duplicates" with a strict threshold.
+This first look was made before the measurement was in the repo. The tables under "Results on the fitting monitors" replace it. E5 at 0.91 joins 45% of the pairs with 94% precision, at 0.88 it is 60% with 80%. So E5 alone will not reach "about 0 duplicates" with a strict threshold.
 
 ## Rules fixed before any result
 
@@ -34,7 +34,9 @@ The runs at 0.86, 0.88 and 0.90 had shown that the judge does not always tell tw
 
 So rule 4's question also decides about lost news. For every wanted page that was held back, the labeller gets what this monitor was told before in the same story or about the same event, and says whether the page adds something. It does not learn whether the page was sent. **A piece of news is lost if no alert tells it any more, by the groups, and one of its held-back pages would have added something.** So the change can only lower the count by groups, never raise it. News that is still told counts as kept, even if a later page about it was wrongly held back. The limit stays at 1%, which is one piece of 186. The count by groups alone and the held-back pages are reported next to it. Two stricter thresholds, 0.92 and 0.94, are added.
 
-This was changed after seeing results on the fitting monitors, so it is a choice made on them, like the threshold. It was committed together with the results and the threshold (`1118def`), so only file times show that it came before the first label on a later page. The reference is still untouched.
+This was changed after seeing results on the fitting monitors, so it is a choice made on them, like the threshold. It was committed together with the results and the threshold (`1118def`), so only file times show that it came before the first label on a later page. The reference was still untouched.
+
+**The sentence in bold was corrected after the look at the reference**, when an audit found that it did not say what the code counts. As committed in `1118def` it read "A piece of news is lost if one of its held-back pages would have added something", without the condition that no alert tells the news any more. Read that way, 0.92 loses 9 pieces and 0.94 at least 3, so neither passes. What the code counts did not change.
 
 ## Slices
 
@@ -67,9 +69,11 @@ Nothing clearly adds to E5, so it is the only signal. With every monitor weighin
 | nearest earlier page, 0.94 | 279 | 99% | 71 pages |
 | **nearest earlier page, 0.92** | 399 | 95% | 75 |
 | nearest earlier page, 0.90 | 489 | 83% | 126 |
+| nearest earlier page, 0.88 | 553 | 78% | 181 |
 | nearest earlier page, 0.86 | 663 | 49% | 255 |
 | nearest story centre, 0.92 | 423 | 91% | 74 |
 | nearest story centre, 0.90 | 511 | 82% | 170 |
+| nearest story centre, 0.88 | 637 | 52% | 197 |
 | nearest story centre, 0.86 | 792 | 37% | 1,496 |
 
 The two ways are about level where joins are mostly right. The nearest page is simpler. `scripts/story_signals.py` prints both tables.
