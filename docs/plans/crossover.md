@@ -77,9 +77,9 @@ Which of the two it is stays open. The price of a search covers the whole search
 `docs/results/intervals.md` has the tables. The replays cost $0.05.
 
 - On the sampled news, pull does the same work as push at 15 minutes and 1 hour. At 6 hours it finds 84 instead of 86 pieces of news, at 1 day 78.
-- At the full rate and with today's limits, only 15 minutes finds the same news. Hourly pull costs 4% to 13% less than push and finds 79 instead of 86.
-- **So the crossover at 1 hour and more compares unequal services, unless a search returns about 10.7 times as many pages.** The table at the top holds under that assumption, with the same price for a longer list of results. The chart of slice 4 has to say this, and to show the news found next to the cost.
-- The loss comes from the number of results per search, not from the cap of judged pages. The look-back could not be tested, because it is as long as the window.
+- At the full rate, with today's limits and $0.50 per 1,000 searches, hourly pull costs 4% to 13% less than push and finds 79 instead of 86. It is the dearer one above $0.58 to $0.77. At 15 minutes it finds the same news for 90% more than push.
+- **So the crossover at 1 hour and more compares unequal services, unless a search returns more pages.** About twice today's list is nearly enough at 1 hour (85 of 86). The table at the top holds if pull reads everything that push reads and a longer list costs no more. The chart of slice 4 has to say this, and to show the news found next to the cost.
+- The loss comes from the number of results per search. The cap of judged pages loses nothing here, because the last run has no cap, but it delays alerts. The look-back could not be tested, because it is as long as the window.
 
 ## Risks
 

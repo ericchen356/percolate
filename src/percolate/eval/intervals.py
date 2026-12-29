@@ -2,8 +2,8 @@
 
 The sweep prices any interval from the counts of one run, as if pull always read the same pages.
 Here pull was replayed, so the pages it did not read are missing from its cost and from its news.
-A replay with smaller limits than the base stands for the whole feed: on a slice that holds a
-tenth of the news, a tenth of the results per search leaves pull the same share to read.
+A replay can stand for the whole feed: on a slice that holds a tenth of the news, a tenth of the
+results per search leaves pull the same share to read.
 """
 
 from collections import Counter
@@ -15,7 +15,7 @@ from percolate.eval import compare, cost_model, metrics, stories
 from percolate.rundir import Run
 
 PULL = "pull_gated"
-SAME = ("rerank", "match", "stories", "judge", "embed", "diff")  # parts of the config
+SAME = ("rerank", "match", "stories", "judge", "embed", "diff", "state")  # parts of the config
 
 
 @dataclass(frozen=True)
@@ -39,32 +39,39 @@ class Row:
     push_usd: float
     pull_usd: float
     pull_compute_usd: float  # with a search at its measured compute
+    even_at: float | None  # price of a search at which both cost the same (D-032)
 
 
-def measure(base: Run, run: Run, labels: Run, config: Config) -> Row:
-    """`labels` is the run whose blind labels name the news. `config` gives today's prices."""
+def measure(base: Run, run: Run, labels: Run, config: Config, *, whole_feed: bool = False) -> Row:
+    """`labels` is the run whose blind labels name the news. `config` gives today's prices.
+    `whole_feed` prices the work at the full change rate, for a run with limits divided to fit."""
     if "push" not in base.summary["paths"]:
         raise ValueError(f"{base.name} has no path push to compare with")
     if PULL not in run.summary["paths"]:
         raise ValueError(f"{run.name} has no path {PULL}")
     if run.summary["fixture"] != base.summary["fixture"]:
         raise ValueError(f"{run.name} ran on another fixture than {base.name}")
-    if changed := [name for name in SAME if _part(run, name) != _part(base, name)]:
+    changed = [name for name in SAME if _part(run, name) != _part(base, name)]
+    changed += [name for name, value in _built(run, PULL).items() if value != _built(base)[name]]
+    if changed:
         raise ValueError(f"{run.name} differs from {base.name} in {', '.join(changed)}")
 
     view, against = compare.View(run), compare.View(base)
     covered, news = stories.read_labels(labels)
-    monitors = covered & view.compared & against.compared
+    monitors = view.compared
+    if monitors != against.compared:
+        raise ValueError(f"{run.name} ran other monitors than {base.name}")
+    if missing := monitors - covered:
+        raise ValueError(f"the labels do not cover {len(missing)} of the {len(monitors)} monitors")
     wanted = {(m, event) for (m, _), event in news.items() if event is not None and m in monitors}
     push = stories.outcome(base, "push", monitors, news, config.prices)
     pull = stories.outcome(run, PULL, monitors, news, config.prices)
-    limited = run.config.pull.later_run_candidates < base.config.pull.later_run_candidates
-    factor = 1 / view.sampling_fraction if limited else 1.0
+    factor = 1 / view.sampling_fraction if whole_feed else 1.0
 
-    def usd(source: compare.View, path: str, search: float) -> float:
-        prices = config.prices.model_copy(update={"search": search})
-        return cost_model.total_cost(cost_model.at_change_rate(source.ops(path), factor), prices)
-
+    push_ops, pull_ops = (
+        cost_model.at_change_rate(source.ops(path), factor)
+        for source, path in ((against, "push"), (view, PULL))
+    )
     prices, limits = config.prices, run.config.pull
     ours, theirs = _pages(base, "push"), _pages(run, PULL)
     return Row(
@@ -91,9 +98,12 @@ def measure(base: Run, run: Run, labels: Run, config: Config) -> Row:
         alerts=pull.alerts,
         unlabelled=pull.unlabelled,
         delay_s=metrics.percentiles(view.latencies(PULL, monitors)),
-        push_usd=usd(against, "push", prices.search),
-        pull_usd=usd(view, PULL, prices.search),
-        pull_compute_usd=usd(view, PULL, prices.search_compute),
+        push_usd=cost_model.total_cost(push_ops, prices),
+        pull_usd=cost_model.total_cost(pull_ops, prices),
+        pull_compute_usd=cost_model.total_cost(
+            pull_ops, prices.model_copy(update={"search": prices.search_compute})
+        ),
+        even_at=cost_model.break_even_search_price(push_ops, pull_ops, prices),
     )
 
 
@@ -129,28 +139,45 @@ def _part(run: Run, name: str) -> dict:
     return getattr(run.config, name).model_dump(exclude=free)
 
 
+def _built(run: Run, path: str = "push") -> dict:
+    """Which stages did the work, and what they were fitted to."""
+    started = next(r for r in run.records if r.type == "run_started" and r.path == path)
+    return {
+        "components": run.summary["components"],
+        "calibration": started.calibration,
+        "judge_config_hash": started.judge_config_hash,
+    }
+
+
 def _by_monitor(found: set, wanted: set, monitors: set[str]) -> dict[str, tuple[int, int]]:
     hits, all_news = (Counter(m for m, _ in news) for news in (found, wanted))
     return {m: (hits[m], all_news[m]) for m in monitors}
 
 
 EXPLAINED = """
-rate: what the run stands for. "whole feed" ran with the limits of a search divided like the news,
-  and its work is priced at the full change rate. Dividing thins the news too: an event with one
-  page here may have several in the feed, and pull then has more chances to see it. So the news
-  lost is likely less than shown, for pull and for push.
+rate: what the run stands for. A run named with --whole-feed has to have the limits of a search
+  divided like the news, and its work is priced at the full change rate. Dividing thins the news
+  too: an event with one page here may have several in the feed, so pull may lose less news than
+  shown. Its delay is an upper estimate, because pages wait more often for a small cap.
 scored, passed, alerted: of the pages that push scored, passed on and alerted on, the share that
   pull read and scored or passed on as well.
 news: pieces of news found, of those wanted. against push: the difference in recall, with its
   interval over monitors.
 no label: alerts on pages that nobody labelled. Their news counts as not found.
+even at: the price of 1,000 searches at which both paths cost the same. Pull is dearer above it.
 A path that finds less news is not the same service, so do not quote its cost without the news."""
 
 
-def report(base: Run, runs: Sequence[Run], labels: Run, config: Config) -> str:
-    rows = [measure(base, run, labels, config) for run in (base, *runs) if _has_pull(run, base)]
+def report(
+    base: Run, runs: Sequence[Run], whole_feed: Sequence[Run], labels: Run, config: Config
+) -> str:
+    """One line per run. The base has a line too if it ran gated pull."""
+    listed = [*([base] if PULL in base.summary["paths"] else []), *runs]
+    rows = [measure(base, run, labels, config) for run in listed]
+    rows += [measure(base, run, labels, config, whole_feed=True) for run in whole_feed]
     if not rows:
-        measure(base, base, labels, config)  # says what is missing
+        raise ValueError(f"no run with the path {PULL}")
+    # Every run has the components of the base, or `measure` refuses it.
     fakes = [name for name, kind in base.summary["components"].items() if kind == "fake"]
     lines = []
     if fakes:
@@ -166,18 +193,13 @@ def report(base: Run, runs: Sequence[Run], labels: Run, config: Config) -> str:
             [
                 *("run", "interval", "results, cap", "rate", "scored", "passed", "alerted"),
                 *("news", "against push", "alerts", "no label", "delay p50 / p95"),
-                *("push", "pull", "pull, compute"),
+                *("push", "pull", "pull, compute", "even at"),
             ],
             [_cells(row) for row in rows],
         ),
         EXPLAINED,
     ]
     return "\n".join(lines)
-
-
-def _has_pull(run: Run, base: Run) -> bool:
-    """The base may be a run of push alone. Any other run without gated pull is a mistake."""
-    return run is not base or PULL in run.summary["paths"]
 
 
 def _cells(row: Row) -> list[str]:
@@ -194,4 +216,9 @@ def _cells(row: Row) -> list[str]:
         str(row.unlabelled),
         compare.durations(row.delay_s),
         *(f"${usd:.3g}" for usd in (row.push_usd, row.pull_usd, row.pull_compute_usd)),
+        "n/a"
+        if row.even_at is None
+        else f"${1000 * row.even_at:.2g}"
+        if row.even_at > 1e-6
+        else "under $0.001",
     ]

@@ -383,7 +383,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         ],
         [
             f"Cost at {_per_1000(prices.search)}, whole feed (x{result.scale:.3g}), if a search "
-            "returned as many times more pages",
+            "then returns as many times more pages",
             *priced(lambda r, p: f"${r.cost(p, factor=r.scale):.3g}"),
         ],
     ]
@@ -647,15 +647,15 @@ def caption(result: Result) -> str:
         f" {NAMES[path]} ran for {len(view.shared)} of them, so it has no cost here."
         for path in sorted(view.sampled)
     )
-    if fraction < 1:
-        samples += (
-            " Costs for the whole feed assume that a search returns as many times more pages at "
-            "the same price."
-        )
     if result.pool is not None:
         samples += (
             f" Recall covers {len(view.shared)} of them and counts what push with a looser gate "
             f"found there (run `{result.pool.name}`, with the models of the gate)."
+        )
+    if fraction < 1:
+        samples += (
+            f" Costs for the whole feed assume that a search then returns {result.scale:.3g} "
+            "times as many pages at the same price."
         )
     return (
         f"Run `{run.name}` (config `{run.summary['config_hash'][:12]}`) on "

@@ -49,8 +49,8 @@ def base(save):
     return run
 
 
-def measure(base, run):
-    return intervals.measure(base, run, base, CONFIG)
+def measure(base, run, whole_feed=False):
+    return intervals.measure(base, run, base, CONFIG, whole_feed=whole_feed)
 
 
 def test_the_same_searches_find_what_push_finds(base):
@@ -69,16 +69,19 @@ def test_a_search_with_fewer_results_reads_and_finds_less(base, save):
     assert row.difference.value == pytest.approx((row.found - 4) / 4)
 
 
-def test_smaller_limits_stand_for_the_whole_feed(base, save):
-    """The work follows the news, and the number of searches does not (D-030)."""
+def test_at_the_whole_feed_the_work_follows_the_news_and_the_searches_do_not(base, save):
+    """D-030. The run does not say by what its limits were divided, so the caller has to."""
     run = save("full", ["pull_gated"], first_run_candidates=2, later_run_candidates=5)
-    row, same = measure(base, run), measure(base, base)
+    row, same = measure(base, run, whole_feed=True), measure(base, base)
+    assert measure(base, run).factor == 1
     assert row.factor == pytest.approx(10)
     assert row.push_usd == pytest.approx(10 * same.push_usd)
     free = CONFIG.model_copy(update={"prices": CONFIG.prices.model_copy(update={"search": 0})})
-    work = intervals.measure(base, run, base, free).pull_usd
+    work = intervals.measure(base, run, base, free, whole_feed=True).pull_usd
     searches = run.summary["paths"]["pull_gated"]["ops"]["search"]
     assert row.pull_usd == pytest.approx(work + searches * CONFIG.prices.search)
+    assert row.pull_compute_usd == pytest.approx(work + searches * CONFIG.prices.search_compute)
+    assert row.even_at == pytest.approx((row.push_usd - work) / searches)
 
 
 def test_runs_with_another_gate_or_other_news_are_refused(base, save):
@@ -94,6 +97,35 @@ def test_runs_with_another_gate_or_other_news_are_refused(base, save):
         measure(base, elsewhere)
     with pytest.raises(ValueError, match="push"):
         measure(other, base)
+    # The same settings, but another stage did the work.
+    parts = {**other.summary["components"], "judge": "real"}
+    swapped = rundir.Run(**{**vars(other), "summary": {**other.summary, "components": parts}})
+    with pytest.raises(ValueError, match="components"):
+        measure(base, swapped)
+    records = [
+        r.model_copy(update={"calibration": "refitted"}) if r.type == "run_started" else r
+        for r in other.records
+    ]
+    with pytest.raises(ValueError, match="calibration"):
+        measure(base, rundir.Run(**{**vars(other), "records": records}))
+
+
+def test_labels_have_to_cover_the_monitors_that_are_priced(base, save, tmp_path):
+    config = fixed_config()
+    result = runner.replay([FILLER, *PAGES, END], [ACME], config, ["push"])
+    rundir.save(result, config, str(tmp_path), tmp_path / "one")
+    blind.save(blind.load(base.folder), tmp_path / "one")
+    with pytest.raises(ValueError, match="1 of the 2 monitors"):
+        intervals.measure(base, base, rundir.load(tmp_path / "one"), CONFIG)
+
+
+def test_the_delay_is_that_of_the_alerts(base):
+    waited = [
+        r.latency_s for r in base.records if r.type == "alert_sent" and r.path == "pull_gated"
+    ]
+    row = measure(base, base)
+    assert row.delay_s is not None and min(waited) <= row.delay_s[0] <= row.delay_s[1]
+    assert row.delay_s[1] <= max(waited)
 
 
 def test_an_alert_without_a_label_is_shown(base, save):
@@ -105,7 +137,8 @@ def test_an_alert_without_a_label_is_shown(base, save):
 
 def test_the_command_shows_costs_next_to_what_is_found(base, save):
     few = save("few", ["pull_gated"], later_run_candidates=1, first_run_candidates=1)
-    args = ["intervals", str(base.folder), str(few.folder), "--labels", str(base.folder)]
+    args = ["intervals", str(base.folder), "--labels", str(base.folder)]
+    args += ["--whole-feed", str(few.folder)]
     shown = CliRunner().invoke(app, args)
     assert shown.exit_code == 0, shown.output
     assert "FAKE COMPONENTS" in shown.output

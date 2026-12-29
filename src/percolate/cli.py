@@ -541,11 +541,16 @@ def intervals(
         list[Path], typer.Argument(help="A run with push, then replays of gated pull.")
     ],
     labels: Annotated[Path, typer.Option(help="The run whose blind labels name the news.")],
+    whole_feed: Annotated[
+        list[Path] | None,
+        typer.Option(help="A replay with limits divided like the news. Can be repeated."),
+    ] = None,
 ) -> None:
     """Show what gated pull reads, finds and costs at other intervals, against push."""
-    loaded = [_load(run) for run in runs]
+    base, *others = [_load(run) for run in runs]
+    whole = [_load(run) for run in whole_feed or ()]
     try:
-        typer.echo(spacing.report(loaded[0], loaded[1:], _load(labels), load_config()))
+        typer.echo(spacing.report(base, others, whole, _load(labels), load_config()))
     except ValueError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(2) from None

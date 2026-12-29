@@ -2,7 +2,8 @@
 
 `configs/pull_full_rate.yaml` stands for the whole feed on a slice that holds a tenth of it. That
 rests on this. Here all pages are replayed with three times small limits, and each random third of
-the pages with the small limits. The shares that pull reads should agree. Needs the stored
+the pages with the small limits. The shares that pull reads should agree. The time that a page
+waits for the judge need not: small numbers bunch, and a cap of 1 fills more often. Needs the stored
 embeddings and scores (a GPU environment) and makes no API call. One line per part, so that the
 parts can run at the same time (part "all", 0, 1 or 2):
 
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from percolate import rundir, runner
 from percolate.config import ROOT, load_config
-from percolate.eval import stories
+from percolate.eval import compare, metrics, stories
 from percolate.rundir import Run
 from percolate.runner import RunResult
 from percolate.stream.replay import load_monitors, load_pages
@@ -62,11 +63,16 @@ def main(base: Path, labels: Path, minutes: float, part: str, overlays: list[Pat
     ours, theirs = (
         {(m, news[m, e]) for m, e in side if news.get((m, e))} for side in (passed, all_passed)
     )
+    seen_at = {r.event_id: r.at for r in result.records if r.type == "event_ingested"}
+    waits = [
+        (r.at - seen_at[r.event_id]).total_seconds() for r in result.records if r.type == "judged"
+    ]
     print(
         f"{minutes:g} min, part {part}: {len(pages)} pages, "
         f"scored {len(scored & all_scored) / len(all_scored):.1%} of {len(all_scored)}, "
         f"passed {len(passed & all_passed) / len(all_passed):.1%} of {len(all_passed)}, "
-        f"news {len(ours)} of {len(theirs)}"
+        f"news {len(ours)} of {len(theirs)}, "
+        f"wait for the judge p50 / p95 {compare.durations(metrics.percentiles(waits))}"
     )
 
 

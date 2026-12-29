@@ -274,11 +274,11 @@ Every stage has a real implementation. The fakes serve the tests.
 
 ## src/percolate/eval/intervals.py
 - Role: what gated pull reads, finds and costs at other intervals, from a replay of each, against push of one base run (E2)
-- Run alone: `percolate replay ... --path pull_gated --interval <minutes>`, then `percolate intervals <base run> <run>... --labels <blind-labelled run>`
+- Run alone: `percolate replay ... --path pull_gated --interval <minutes>`, then `percolate intervals <base run> <run>... [--whole-feed <run>]... --labels <blind-labelled run>`
 - Config keys: `prices`, `eval`. `configs/pull_full_rate.yaml` is the overlay for the full change rate.
 - Ledger events: none
 - Tests: `test_intervals.py`
-- Traps: A run whose searches return fewer pages than those of the base is priced at the full change rate, any other at the rate of the slice. The limits in the overlay fit a slice of 9.3%, so another slice needs others. Pull that reads less costs less: never quote its cost without the news it finds. `scripts/check_full_rate.py` tests that dividing the news and the limits leaves pull the same share.
+- Traps: Only runs named with `--whole-feed` are priced at the full change rate. Nothing checks that their limits were divided by the right number. The limits in the overlay fit a slice of 9.3%, so another slice needs others. Pull that reads less costs less: never quote its cost without the news it finds. `scripts/check_full_rate.py` tests that dividing the news and the limits leaves pull the same share.
 - Status: real
 
 ## configs/slice.yaml, scripts/make_news_slice.py
