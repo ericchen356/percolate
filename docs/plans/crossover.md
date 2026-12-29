@@ -21,7 +21,7 @@ Slice 1 found limits to both results, see below.
 
 So there are two results, and the chart has to show both:
 
-1. Where a search is bought as a service, push is cheaper from a few monitors on. **But the saving is small next to the judge**: at the full rate, $113 against $137 for 1,000 hourly monitors. A chart of the crossover alone would hide this.
+1. Where a search is bought as a service, push is cheaper from a few monitors on. **But the saving is small next to the judge**: at the full rate and $0.50 per 1,000 searches, $113 against $137 for 1,000 hourly monitors. A chart of the crossover alone would hide this.
 2. For an operator who runs the search index, the crossover lies at thousands of monitors, or push never wins on cost. There the case for push is its latency: seconds against half an interval.
 
 The last column is the weakest. The search was timed over 9,677 pages. The index at the full rate holds about 10 times as many, and a web index far more, so a search costs more there and push wins earlier.
@@ -60,7 +60,7 @@ About $1.80 of the approved $53 is left, which is enough for this plan.
 | 6 hours | 17.5% | 90.5% |
 | 1 day | 4.9% | 45.0% |
 
-Where it reads less, pull costs less than the tables say and may find less. In a simulation by the fairness audit, with the limits divided by 10.7, hourly searches returned 66% of the pages that pass the gate and 93% of those that gave an alert. The script is not in the repo. So **the $137 for hourly pull at the full rate, in the first result above and in `docs/results/`, charges pull for work that it could not do.** The $34.5 on the sampled news stands, because there pull did the same work in the run. The command marks cells of unequal work and prints no saving for them.
+Where it reads less, pull costs less than the tables say and may find less. In a simulation by the fairness audit, with the limits divided by 10.7, hourly searches returned 66% of the pages that pass the gate and 93% of those that gave an alert. The script is not in the repo. So **the $137 for hourly pull at the full rate and $0.50 per 1,000 searches, in the first result above and in `docs/results/`, charges pull for work that it could not do.** The $34.5 on the sampled news stands, because there pull did the same work in the run. The command marks cells of unequal work and prints no saving for them.
 
 **The second result depends on who pays for pull's index.** The table assumes that a search engine embeds its pages anyway, so pull does not pay for it, while push pays for the same embedding of the same pages. That fits a bought search. An operator who runs the index has paid for these vectors on both paths or on neither. The crossover at measured compute is then 1 monitor or never. The thousands of monitors in the last column come only from this one item, $0.016 of $113.
 
@@ -78,7 +78,7 @@ Which of the two it is stays open. The price of a search covers the whole search
 
 - On the sampled news, pull does the same work as push at 15 minutes and 1 hour. At 6 hours it finds 84 instead of 86 pieces of news, at 1 day 78.
 - At the full rate, with today's limits and $0.50 per 1,000 searches, hourly pull costs 4% to 13% less than push and finds 79 instead of 86. It is the dearer one above $0.58 to $0.77. At 15 minutes it finds the same news for 90% more than push.
-- **So the crossover at 1 hour and more compares unequal services, unless a search returns more pages.** About twice today's list is nearly enough at 1 hour (85 of 86). The table at the top holds if pull reads everything that push reads and a longer list costs no more. The chart of slice 4 has to say this, and to show the news found next to the cost.
+- **So the crossover at 1 hour and more compares unequal services, unless a search returns more pages.** At 1 hour, about twice today's list is nearly enough (85 of 86), but only with a cap of judged pages that is raised as well. The table at the top holds if pull reads everything that push reads and a longer list costs no more. The chart of slice 4 has to say this, and to show the news found next to the cost.
 - The loss comes from the number of results per search. The cap of judged pages loses nothing here, because the last run has no cap, but it delays alerts. The look-back could not be tested, because it is as long as the window.
 
 ## Risks

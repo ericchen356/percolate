@@ -119,6 +119,14 @@ def test_labels_have_to_cover_the_monitors_that_are_priced(base, save, tmp_path)
         intervals.measure(base, base, rundir.load(tmp_path / "one"), CONFIG)
 
 
+def test_news_that_waited_for_the_last_run_is_counted(base, save):
+    """One page per run goes to the judge, and only the last run has no cap (D-025)."""
+    slow = {"first_run_candidates": 10, "max_judged_per_run": 1, "interval_minutes": 120}
+    row = measure(base, save("slow", ["pull_gated"], **slow))
+    assert row.found == 4 and 0 < row.found_last < 4
+    assert measure(base, base).found_last == 0
+
+
 def test_the_delay_is_that_of_the_alerts(base):
     waited = [
         r.latency_s for r in base.records if r.type == "alert_sent" and r.path == "pull_gated"

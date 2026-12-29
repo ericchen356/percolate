@@ -7,8 +7,9 @@ results per search leaves pull the same share to read.
 """
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from percolate.config import Config
 from percolate.eval import compare, cost_model, metrics, stories
@@ -30,6 +31,7 @@ class Row:
     passed: float  # the same for pages that passed the gate
     alerted: float  # and for pages that push alerted on
     found: int
+    found_last: int  # of these, only in the last run of a monitor, which has no cap (D-025)
     push_found: int
     wanted: int
     difference: metrics.Difference | None  # recall of pull minus push, paired by monitor
@@ -87,6 +89,7 @@ def measure(base: Run, run: Run, labels: Run, config: Config, *, whole_feed: boo
         passed=_share(theirs.passed, ours.passed),
         alerted=_share(theirs.passed, ours.alerted),
         found=len(pull.found),
+        found_last=len(pull.found - _before_the_end(run, news)),
         push_found=len(push.found),
         wanted=len(wanted),
         difference=metrics.paired_difference(
@@ -105,6 +108,18 @@ def measure(base: Run, run: Run, labels: Run, config: Config, *, whole_feed: boo
         ),
         even_at=cost_model.break_even_search_price(push_ops, pull_ops, prices),
     )
+
+
+def _before_the_end(run: Run, news: Mapping[stories.News, str | None]) -> set[stories.News]:
+    """News that pull told before the last run of the monitor. That run comes at or after the end
+    of the window, and has no cap."""
+    end = datetime.fromisoformat(run.summary["window"][1])
+    return {
+        (str(r.monitor_id), event)
+        for r in run.records
+        if r.type == "alert_sent" and r.path == PULL and r.at < end
+        if (event := news.get((str(r.monitor_id), str(r.event_id)))) is not None
+    }
 
 
 @dataclass(frozen=True)
@@ -163,6 +178,8 @@ scored, passed, alerted: of the pages that push scored, passed on and alerted on
   pull read and scored or passed on as well.
 news: pieces of news found, of those wanted. against push: the difference in recall, with its
   interval over monitors.
+last run: news told only in the last run of a monitor, which has no cap of judged pages. A service
+  that never stops has no such run, so there these pages would still wait.
 no label: alerts on pages that nobody labelled. Their news counts as not found.
 even at: the price of 1,000 searches at which both paths cost the same. Pull is dearer above it.
 A path that finds less news is not the same service, so do not quote its cost without the news."""
@@ -192,7 +209,7 @@ def report(
         compare.table(
             [
                 *("run", "interval", "results, cap", "rate", "scored", "passed", "alerted"),
-                *("news", "against push", "alerts", "no label", "delay p50 / p95"),
+                *("news", "last run", "against push", "alerts", "no label", "delay p50 / p95"),
                 *("push", "pull", "pull, compute", "even at"),
             ],
             [_cells(row) for row in rows],
@@ -211,6 +228,7 @@ def _cells(row: Row) -> list[str]:
         "sampled" if row.factor == 1 else f"whole feed (x{row.factor:.3g})",
         *(f"{share:.1%}" for share in (row.scored, row.passed, row.alerted)),
         f"{row.found} of {row.wanted}",
+        str(row.found_last),
         compare.difference(row.difference),
         str(row.alerts),
         str(row.unlabelled),
