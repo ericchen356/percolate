@@ -7,7 +7,7 @@
 - **In progress:** nothing.
 - **Next:**
   1. The judge is 97% of push's cost. A cheaper step before it would lower the cost of both paths more than another change of the gate.
-  2. The crossover sweep, planned in `docs/plans/crossover.md` and waiting for Eric's approval. It fits the money left. Then the router.
+  2. The crossover sweep, planned in `docs/plans/crossover.md` and approved. **Start here**, with slice 1. It fits the money left. Then the router.
   3. One live adapter.
 - **How to verify:** `/prove`. Last result: `check.sh` ALL PASSED (384 tests); invariants PASS on `runs/ref2_stories`, `runs/tiny_stories2`, `runs/news1000`.
 - **Machine state that is not in git:** the judge cache and model results in `.cache/percolate`, the news slices in `data/raw/news48*`, the CUDA environment in `.cache/venv-gpu` (the large runs start from it), all of `runs/`. Rebuilding everything costs about $51. The first replay of the tiny fixture with the new model takes 4 minutes on the CPU, later ones read the stored scores. The API key expires on 2027-01-22.

@@ -1,6 +1,6 @@
 # Plan: the crossover sweep (E2)
 
-Status: **proposed, 2026-12-28.** Not approved yet.
+Status: **approved by Eric on 2026-12-29.** Not built yet.
 
 ## Goal
 
