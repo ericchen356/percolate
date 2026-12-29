@@ -2,20 +2,22 @@
 
 - **Milestone:** M3 Full, story clustering built. Plan and results: `docs/plans/stories.md`. M0, M1 and M2 (push path and E1: `docs/plans/M2.md`, `ranker.md`, `recall.md`) are closed.
 - **Done:** all of the above on `main`, pushed only up to `53daac4`. Stories: `1118def` and the commits after it.
-- **Result, push against pull:** `docs/results/README.md`. Push finds 86 of the 92 pieces of news on 200 reference monitors, 0.93 [0.88, 0.98] (D-034). The target of 95% is **narrowly missed**, and it is an upper estimate, because the pool uses the gate's models. Gated pull finds the same. Push alerts in 1.8 s at the median, hourly pull in 31 min. 1,000 monitors and 48 hours cost $10.6 against $34.5 for gated pull at the assumed $0.50 per 1,000 searches, on 9.3% of the feed, and $113 against $137 at the full rate (D-030). At the measured compute of a search both cost the same (D-032). These runs used the stand-in for stories.
+- **Result, push against pull:** `docs/results/README.md`. Push finds 86 of the 92 pieces of news on 200 reference monitors, 0.93 [0.88, 0.98] (D-034). The target of 95% is **narrowly missed**, and it is an upper estimate, because the pool uses the gate's models. Gated pull finds the same. Push alerts in 1.8 s at the median, hourly pull in 31 min. 1,000 monitors and 48 hours cost $10.6 against $34.5 for gated pull at the assumed $0.50 per 1,000 searches, on 9.3% of the feed, (at the full rate see "In progress"). At the measured compute of a search both cost the same (D-032). These runs used the stand-in for stories.
 - **Result, stories:** `docs/results/stories.md` (D-035). On the same monitors the same 86 pieces of news are found. Alerts that add nothing new fall from 27 of 167 to 13 of 147. At least 7 pages held back would have added something. The aim of about 0 duplicates is not reached.
-- **In progress:** nothing.
+- **In progress:** the crossover sweep, `docs/plans/crossover.md`. Slice 1 is built (`a4619cb`): `percolate sweep <run> [--sampled]`. It found that **hourly gated pull at the full rate ($137) is charged for work it cannot do**: its searches can return at most 71.5% of the pages that push scores. Do not quote $113 against $137 until slice 2. The $10.6 against $34.5 on the sampled news stands.
 - **Next:**
   1. The judge is 97% of push's cost. A cheaper step before it would lower the cost of both paths more than another change of the gate.
-  2. The crossover sweep, planned in `docs/plans/crossover.md` and approved. **Start here**, with slice 1. It fits the money left. Then the router.
+  2. Slice 2 of the crossover sweep. **Start here**, after Eric has decided on the change to it (open questions). Then the router.
   3. One live adapter.
-- **How to verify:** `/prove`. Last result: `check.sh` ALL PASSED (384 tests); invariants PASS on `runs/ref2_stories`, `runs/tiny_stories2`, `runs/news1000`.
+- **How to verify:** `/prove`. Last result: `check.sh` ALL PASSED (398 tests); invariants PASS on `runs/tiny_sweep`, `runs/news1000`.
 - **Machine state that is not in git:** the judge cache and model results in `.cache/percolate`, the news slices in `data/raw/news48*`, the CUDA environment in `.cache/venv-gpu` (the large runs start from it), all of `runs/`. Rebuilding everything costs about $51. The first replay of the tiny fixture with the new model takes 4 minutes on the CPU, later ones read the stored scores. The API key expires on 2027-01-22.
 
 ## Open questions for Eric
 
 - **Spend.** About $51.20 of the approved $53 is used. The next steps need a new amount.
 - **Check labels.** The gate rests on blind labels of 250 monitors (`runs/news48_fit_wide/blind_labels.jsonl`), and the result on those of 200 (`runs/news1000/blind_labels.jsonl`, 288 pages). Whether later pages add something is in `later_pages.jsonl` of `runs/news1000`, `runs/ref2_stories` and `runs/st_92`. The 156 fixture labels (`runs/label_check_dev.md`, `runs/label_check_heldout.md`) matter less than before, but are still unchecked.
+- **Crossover, slice 2.** As approved it replays the sampled news, where pull's limits do not bind at 1 hour, so it cannot show the loss at the full rate. Proposed: a second replay with those limits divided by 10.7, at 1 hour as well. And slice 3 also times the lookup.
+- **Published $113 against $137.** Correct the results now, or after slice 2 has measured it? It stands in `docs/results/README.md` and in `lower_cut/e1.md`, where the columns of gated pull for the whole feed, the break-even price of $0.00034 and the limit about pages that "wait for a later run" rest on the same assumption. `percolate compare` and `report` print it without a caveat.
 - Push `main` to the remote?
 
 ## Contract requests
