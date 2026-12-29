@@ -146,12 +146,18 @@ class Blind(Section):
     max_tokens: PositiveInt
 
 
+class SweepGrid(Section):
+    intervals_minutes: tuple[PositiveFloat, ...]
+    monitors: tuple[PositiveInt, ...]
+
+
 class Eval(Section):
     dev_fraction: float = Share
     reference: Path
     bootstrap_samples: PositiveInt
     confidence: float = Share
     blind: Blind
+    sweep: SweepGrid
 
 
 class TokenPrice(Section):

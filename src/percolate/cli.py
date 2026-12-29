@@ -25,6 +25,7 @@ from percolate.eval import label_sheet as sheets
 from percolate.eval import rankers as ranking
 from percolate.eval import report as reporting
 from percolate.eval import stories as telling
+from percolate.eval import sweep as sweeping
 from percolate.eval.labels import load_labels
 from percolate.eval.split import freeze_split as freezing
 from percolate.eval.split import load_split
@@ -511,6 +512,22 @@ def report(
     (folder / "e1.md").write_text(text, encoding="utf-8", newline="\n")
     reporting.draw(result, folder / "e1.png")
     typer.echo(f"-> {folder / 'e1.md'}, {folder / 'e1.png'}")
+
+
+@app.command()
+def sweep(
+    run: Annotated[Path, typer.Argument(help="A run of push and gated pull.")],
+    sampled: Annotated[
+        bool, typer.Option("--sampled", help="At the change rate of the run, not of the feed.")
+    ] = False,
+) -> None:
+    """Show from how many monitors push costs less than gated pull."""
+    try:
+        factor = 1 if sampled else None
+        typer.echo(sweeping.report(_load(run), load_config(), factor))  # today's prices
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
 
 
 @app.command("generate-monitors")

@@ -155,7 +155,7 @@ def report(
         f"gate: {config.rerank.scorer}, tau {config.rerank.tau:g} | "
         "latency is service time, without queueing",
         "",
-        _table(["", *paths], [[name, *cells] for name, cells in rows]),
+        table(["", *paths], [[name, *cells] for name, cells in rows]),
     ]
     if "push" in paths:
         rivals = [path for path in paths if path != "push"]
@@ -237,7 +237,7 @@ def ratio(ratio: metrics.Ratio) -> str:
     return text if ratio.low is None else f"{text} [{ratio.low:.2f}, {ratio.high:.2f}]"
 
 
-def _table(header: list[str], rows: list[list[str]]) -> str:
+def table(header: list[str], rows: list[list[str]]) -> str:
     widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]
     rule = ["-" * width for width in widths]
     return "\n".join(

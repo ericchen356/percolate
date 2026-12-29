@@ -1,6 +1,6 @@
 # Plan: the crossover sweep (E2)
 
-Status: **approved by Eric on 2026-12-29.** Not built yet.
+Status: **approved by Eric on 2026-12-29.** Slice 1 is built.
 
 ## Goal
 
@@ -16,6 +16,8 @@ From the counts of `runs/news1000` at the full change rate, 48 hours, both paths
 | 1 hour | 1 | 33 | 329 | 6,795 |
 | 6 hours | 4 | 197 | 2,103 | never |
 | 1 day | 16 | 803 | 11,022 | never |
+
+Slice 1 found limits to both results, see below.
 
 So there are two results, and the chart has to show both:
 
@@ -42,6 +44,32 @@ The last column is the weakest. The search was timed over 9,677 pages. The index
 | 4 | Chart and text, `percolate sweep` | Verifier, reviewer, eval-auditor | none |
 
 About $1.80 of the approved $53 is left, which is enough for this plan.
+
+## Slice 1: what it shows
+
+`percolate sweep runs/news1000` reproduces the table above, and `Sweep` the costs of `lower_cut/e1.md`: $113 and $137 at the full rate, $10.6 and $34.5 on the sampled news (`--sampled` prints these). The crossovers are up to 0.4% higher than in the table, because it assumed 48 searches per monitor and the run charged 47.87 (1,430 instead of 1,426, and 6,817 instead of 6,795).
+
+**Extrapolation (rule 4).** The 350 monitors of `news48-350` are part of the 1,000. Their mean cost for the gate and the judge is 3.9% above that of all 1,000, and 6.1% above that of the other 650. Lookups and searches per monitor differ by 0.2% or less between the runs with 350 and with 1,000 monitors. The mean cost of a monitor has a 95% bootstrap interval of -11% to +12%, because 10% of the monitors hold 48% of it. This moves the total and the saving in percent, and not the crossover, where the gate and the judge cancel out. Above 1,000 monitors push's `match.top_k` has to grow too: the run had 2,000, and the default of 500 would cut pages at the top of the grid.
+
+**At the full rate, only the row for 15 minutes can compare equal work.** A search returns 10 pages on the first run and 40 later, so with 10.7 times the news a monitor cannot read them all. Even if no search returned a page below the similarity cut, pull could return at most this share of the pages that push scores:
+
+| Interval | Full rate | Sampled news |
+|---|---|---|
+| 15 minutes | 99.6% | 100% |
+| 1 hour | 71.5% | 100% |
+| 6 hours | 17.5% | 90.5% |
+| 1 day | 4.9% | 45.0% |
+
+Where it reads less, pull costs less than the tables say and may find less. In a simulation by the fairness audit, with the limits divided by 10.7, hourly searches returned 66% of the pages that pass the gate and 93% of those that gave an alert. The script is not in the repo. So **the $137 for hourly pull at the full rate, in the first result above and in `docs/results/`, charges pull for work that it could not do.** The $34.5 on the sampled news stands, because there pull did the same work in the run. The command marks cells of unequal work and prints no saving for them.
+
+**The second result depends on who pays for pull's index.** The table assumes that a search engine embeds its pages anyway, so pull does not pay for it, while push pays for the same embedding of the same pages. That fits a bought search. An operator who runs the index has paid for these vectors on both paths or on neither. The crossover at measured compute is then 1 monitor or never. The thousands of monitors in the last column come only from this one item, $0.016 of $113.
+
+Which of the two it is stays open. The price of a search covers the whole search, and that of a lookup only the comparison of vectors. In the run a lookup took 2.05 ms on average, and its price stands for 0.41 ms. With the measured times of both, push would never win at 1 hour. At that price the paths differ by less than 0.15% of the cost, and at 100 monitors push is the dearer one if pull does not pay for its index.
+
+**Proposed changes to the next slices, not approved yet:**
+
+- Slice 2 replays the sampled news, where the limits of a search do not bind at 1 hour. It would clear a cell that does not hold at the full rate. It should run a second time with the limits divided by 10.7 and rounded: 1 result on the first run and 4 later, a fusion depth of 9 and a cap of 1 judged page, at 1 hour as well.
+- Slice 3 should time the lookup over a growing number of monitors, next to the search.
 
 ## Risks
 

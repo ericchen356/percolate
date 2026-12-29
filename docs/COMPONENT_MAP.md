@@ -263,6 +263,15 @@ Every stage has a real implementation. The fakes serve the tests.
 - Traps: Recall is pooled over the alerts of all paths, so it is an upper bound. With `--pool` it covers the monitors of that run, made with `configs/pool.yaml`, and counts its news too (D-034). Label all runs of one comparison in one call, or their pools differ. The limits in `report.LIMITS` are part of the result: update them with the pipeline.
 - Status: real
 
+## src/percolate/eval/sweep.py
+- Role: cost of push and gated pull for any number of monitors, interval and search price, from the counts of one run, and the crossover (E2)
+- Run alone: `percolate sweep <run> [--sampled]`
+- Config keys: `eval.sweep`, `prices`
+- Ledger events: none
+- Tests: `test_sweep.py`
+- Traps: It works at the full change rate unless told otherwise (D-030). It scales the searches with the interval and leaves the gate and the judge as they were. Cells marked `!` are those where the searches cannot return enough pages for that, so do not quote them. The mark is a best case: a cell without it still needs a replay to show equal recall. `Monitor.schedule` is ignored. A new operation that is done once per page belongs in `SHARED`, or it grows with the monitors. The crossover at a low search price depends on whether pull pays to embed its index, so show both tables. Charging it makes no sense at the price of a bought search.
+- Status: real, without a chart
+
 ## configs/slice.yaml, scripts/make_news_slice.py
 - Role: the large run: 48 hours of CC-NEWS, thinned evenly, and 2,000 generated monitors in `data/raw/news48/` (not in git)
 - Run alone: `percolate replay --fixture news48 --overlay configs/slice.yaml --warm-up --out runs/<name>`
@@ -283,6 +292,6 @@ Every stage has a real implementation. The fakes serve the tests.
 | Module | Milestone |
 |---|---|
 | push/router.py | M3 |
-| eval/pool.py, eval/sweep.py | M3 |
+| eval/pool.py | M3 |
 | stream/adapters/ | M3 |
 | dashboard/ | M4 |
