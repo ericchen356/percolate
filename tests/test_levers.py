@@ -9,6 +9,7 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, at, fixed_config, monitor,
 
 from percolate import doctor, explain, invariants, ledger, rundir, runner
 from percolate.cli import app
+from percolate.config import load_config
 from percolate.judge.cache import ModelCallError
 from percolate.stream.replay import load_pages
 
@@ -226,3 +227,16 @@ def test_a_failed_model_call_stops_the_replay_with_one_line(monkeypatch, tmp_pat
     shown = CliRunner().invoke(app, ["replay", "--fakes", "--out", str(tmp_path / "run")])
     assert shown.exit_code == 1 and "stopped: no credit" in shown.output
     assert not (tmp_path / "run").exists()
+
+
+def test_replay_takes_the_interval_of_pull(tmp_path, monkeypatch):
+    seen = []
+
+    def stop(pages, monitors, config, paths, **options):
+        seen.append(config.pull.interval_minutes)
+        raise ModelCallError("enough")
+
+    monkeypatch.setattr(runner, "replay", stop)
+    for extra in ([], ["--interval", "15"]):
+        CliRunner().invoke(app, ["replay", "--fakes", "--out", str(tmp_path / "run"), *extra])
+    assert seen == [load_config().pull.interval_minutes, 15]

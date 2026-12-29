@@ -20,6 +20,7 @@ from percolate.config import DEFAULT_CONFIG, FAKES, ROOT, load_config
 from percolate.eval import blind
 from percolate.eval import compare as comparing
 from percolate.eval import fit as fitting
+from percolate.eval import intervals as spacing
 from percolate.eval import judge_check as checking
 from percolate.eval import label_sheet as sheets
 from percolate.eval import rankers as ranking
@@ -103,6 +104,9 @@ def replay(
         list[Path] | None,
         typer.Option(help="YAML that replaces single values of the config. Can be repeated."),
     ] = None,
+    interval: Annotated[
+        float | None, typer.Option(min=1, help="Minutes between two searches of a monitor.")
+    ] = None,
     fakes: Annotated[
         bool, typer.Option("--fakes", help="Use a fake for every stage: no key, no models.")
     ] = False,
@@ -112,7 +116,8 @@ def replay(
 ) -> None:
     """Replay a fixture on the simulated clock and write a run directory."""
     overlays = [*([FAKES] if fakes else []), *(overlay or [])]
-    config = load_config(config_file, overlay=overlays)
+    overrides = {"pull": {"interval_minutes": interval}} if interval is not None else None
+    config = load_config(config_file, overlay=overlays, overrides=overrides)
     relative = config.paths.fixtures / fixture
     folder = _fixture(relative)
     pages = load_pages(folder / "pages.jsonl")
@@ -525,6 +530,22 @@ def sweep(
     try:
         factor = 1 if sampled else None
         typer.echo(sweeping.report(_load(run), load_config(), factor))  # today's prices
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+
+
+@app.command()
+def intervals(
+    runs: Annotated[
+        list[Path], typer.Argument(help="A run with push, then replays of gated pull.")
+    ],
+    labels: Annotated[Path, typer.Option(help="The run whose blind labels name the news.")],
+) -> None:
+    """Show what gated pull reads, finds and costs at other intervals, against push."""
+    loaded = [_load(run) for run in runs]
+    try:
+        typer.echo(spacing.report(loaded[0], loaded[1:], _load(labels), load_config()))
     except ValueError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(2) from None

@@ -35,8 +35,8 @@ def index_upkeep(ops: Mapping[str, float], prices: Prices) -> float:
 
 def at_change_rate(ops: Mapping[str, float], factor: float) -> dict[str, float]:
     """The operations if `factor` times as many changes arrived (D-030). All work follows the
-    changes except scheduled searches. It assumes the same mix of news, and that pull's cap
-    of judged pages per run is not reached."""
+    changes except scheduled searches. It assumes the same mix of news, and that a
+    search returns `factor` times as many pages at the same price, so that pull reads them all."""
     return {op: count if op == ledger.SEARCH else count * factor for op, count in ops.items()}
 
 

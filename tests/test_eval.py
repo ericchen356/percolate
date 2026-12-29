@@ -255,6 +255,7 @@ def test_a_thinned_slice_also_shows_the_full_change_rate(run, tmp_path):
     text = compare.report(run)
     assert "at the full change rate (x20)" in text
     assert "against pull_gated, at the full change rate" in text
+    assert "a search returns as many times more pages" in text
 
 
 def test_a_sampled_path_gets_no_cost_and_no_break_even_price(tmp_path):

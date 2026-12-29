@@ -75,7 +75,7 @@ The gate was committed (`8320943`) before it ran on the new monitors, and before
 - The judge turned down 25,267 pages of these monitors on stories without an alert. The labeller read 100 and wanted none. In these runs no judge read the 49,928 pages from 0.78 that scored below 0.75. In the sample of the fitting monitors, 1 of 2,000 such pages from 0.79 was wanted, which would be about 25 pages here (95% range 1 to 139), some about known news.
 - On the first reference, whose misses were known, push now finds 15 of 16. All its alerts already had labels.
 - On the 350 monitors of the run before, the judge costs $3.74 instead of $2.11, and push sends 456 alerts instead of 372.
-- 1,000 monitors cost $10.6 with push and $34.5 with gated pull at $0.50 per 1,000 searches, and $113 against $137 at the full change rate. The judge is 97% of push's cost.
+- 1,000 monitors cost $10.6 with push and $34.5 with gated pull at $0.50 per 1,000 searches, and $113 against $137 at the full change rate, if a search then returns 10.7 times as many pages (`docs/results/intervals.md`). The judge is 97% of push's cost.
 - Push sent 167 alerts for the 200 monitors, where the average of all 1,000 is 213 per 200. Without the fitting monitors, which are busier, it is 171, so the new reference is typical.
 
 **Spend of this plan: $14.7.** Fitting run $1.94 and labels $0.76, samples $1.30, pool $5.43, large run $3.72, labels $1.52. Total so far about $47.90 of $53.

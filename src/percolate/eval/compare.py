@@ -157,6 +157,11 @@ def report(
         "",
         table(["", *paths], [[name, *cells] for name, cells in rows]),
     ]
+    if fraction < 1:
+        lines.append(
+            "costs at the full change rate assume that a search returns as many times more pages "
+            "at the same price. With these limits pull reads less, see `percolate intervals`"
+        )
     if "push" in paths:
         rivals = [path for path in paths if path != "push"]
         if labels is not None:

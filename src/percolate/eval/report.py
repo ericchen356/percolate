@@ -44,9 +44,10 @@ LIMITS = (
     "line with it. Updating either index is not timed.",
     "Judge and model results were replayed from a cache. Their cost and duration are those of the "
     "original calls, on every path.",
-    "Costs at the full change rate assume that the rest of the news has the same mix, and that "
-    "pull's limit of judged pages per run is not reached more often. It would be: some "
-    "pages would then wait for a later run, so pull's latency at the full rate would be higher.",
+    "Costs for the whole feed assume that the rest of the news has the same mix, and that a "
+    "search returns as many times more pages at the same price. With the limits of these runs, "
+    "pull would read less, cost less, find less and alert later. `docs/results/intervals.md` "
+    "measures that.",
     "Prices of search, embedding, lookup and cross-encoder are assumptions (D-007, D-026). Only "
     "the judge's token prices are list prices.",
     "Latency is service time without queueing, with the embedder and the cross-encoder on one "
@@ -381,7 +382,8 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
             ),
         ],
         [
-            f"Cost at {_per_1000(prices.search)}, whole feed (x{result.scale:.3g})",
+            f"Cost at {_per_1000(prices.search)}, whole feed (x{result.scale:.3g}), if a search "
+            "returned as many times more pages",
             *priced(lambda r, p: f"${r.cost(p, factor=r.scale):.3g}"),
         ],
     ]
@@ -454,7 +456,8 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "Break-even price of 1,000 searches: "
         f"{_price(result.break_even('pull_gated'))} on the sampled "
         f"news, {_price(result.break_even('pull_gated', result.scale))} at the full change rate. "
-        "Push is cheaper above it.",
+        "Push is cheaper above it. The columns and the price for the whole feed assume that a "
+        "search returns as many times more pages at the same price.",
         "",
         "## What limits this result",
         "",
@@ -644,6 +647,11 @@ def caption(result: Result) -> str:
         f" {NAMES[path]} ran for {len(view.shared)} of them, so it has no cost here."
         for path in sorted(view.sampled)
     )
+    if fraction < 1:
+        samples += (
+            " Costs for the whole feed assume that a search returns as many times more pages at "
+            "the same price."
+        )
     if result.pool is not None:
         samples += (
             f" Recall covers {len(view.shared)} of them and counts what push with a looser gate "

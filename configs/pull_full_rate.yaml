@@ -1,0 +1,9 @@
+# Gated pull at the full change rate, replayed on the sampled news (crossover sweep, slice 2).
+# The slice holds 9.3% of the feed, so a monitor sees 10.7 times fewer pages than it would. With
+# the limits of a search divided by 10.7 as well, pull reads about the share that it could read
+# of the whole feed. Rounded to whole pages. 40 / 10.7 is 3.7, so 4 favours pull a little.
+pull:
+  first_run_candidates: 1
+  later_run_candidates: 4
+  max_judged_per_run: 1
+  fusion_depth: 9

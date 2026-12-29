@@ -1,6 +1,6 @@
 # Plan: the crossover sweep (E2)
 
-Status: **approved by Eric on 2026-12-29.** Slice 1 is built.
+Status: **approved by Eric on 2026-12-29.** Slices 1 and 2 are done.
 
 ## Goal
 
@@ -66,10 +66,20 @@ Where it reads less, pull costs less than the tables say and may find less. In a
 
 Which of the two it is stays open. The price of a search covers the whole search, and that of a lookup only the comparison of vectors. In the run a lookup took 2.05 ms on average, and its price stands for 0.41 ms. With the measured times of both, push would never win at 1 hour. At that price the paths differ by less than 0.15% of the cost, and at 100 monitors push is the dearer one if pull does not pay for its index.
 
-**Proposed changes to the next slices, not approved yet:**
+**Changes to the next slices, approved by Eric on 2026-12-29:**
 
-- Slice 2 replays the sampled news, where the limits of a search do not bind at 1 hour. It would clear a cell that does not hold at the full rate. It should run a second time with the limits divided by 10.7 and rounded: 1 result on the first run and 4 later, a fusion depth of 9 and a cap of 1 judged page, at 1 hour as well.
-- Slice 3 should time the lookup over a growing number of monitors, next to the search.
+- Slice 2 runs a second time with the limits of a search divided by 10.7 and rounded, at 1 hour as well. On the sampled news the limits do not bind at 1 hour, so it would clear a cell that does not hold at the full rate.
+- Slice 3 also times the lookup over a growing number of monitors, next to the search.
+- The published $113 against $137 is corrected after slice 2.
+
+## Slice 2: what it shows
+
+`docs/results/intervals.md` has the tables. The replays cost $0.05.
+
+- On the sampled news, pull does the same work as push at 15 minutes and 1 hour. At 6 hours it finds 84 instead of 86 pieces of news, at 1 day 78.
+- At the full rate and with today's limits, only 15 minutes finds the same news. Hourly pull costs 4% to 13% less than push and finds 79 instead of 86.
+- **So the crossover at 1 hour and more compares unequal services, unless a search returns about 10.7 times as many pages.** The table at the top holds under that assumption, with the same price for a longer list of results. The chart of slice 4 has to say this, and to show the news found next to the cost.
+- The loss comes from the number of results per search, not from the cap of judged pages. The look-back could not be tested, because it is as long as the window.
 
 ## Risks
 

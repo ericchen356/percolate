@@ -1,6 +1,8 @@
 # Results
 
-**Current result: [`lower_cut/e1.md`](lower_cut/e1.md).** Push finds 86 of the 92 pieces of news on 200 fresh monitors, 0.93 [0.88, 0.98], and alerts in 1.8 s at the median. The target is 95%, so it is narrowly missed. Gated pull finds the same news, in 31 minutes. For 1,000 monitors and 48 hours, push costs $10.6 and gated pull $34.5 at an assumed $0.50 per 1,000 searches, on 9.3% of the feed. At the full rate it is $113 against $137. At the measured compute of a search, both cost the same.
+**Current result: [`lower_cut/e1.md`](lower_cut/e1.md).** Push finds 86 of the 92 pieces of news on 200 fresh monitors, 0.93 [0.88, 0.98], and alerts in 1.8 s at the median. The target is 95%, so it is narrowly missed. Gated pull finds the same news, in 31 minutes. For 1,000 monitors and 48 hours, push costs $10.6 and gated pull $34.5 at an assumed $0.50 per 1,000 searches, on 9.3% of the feed. At the measured compute of a search, both cost the same.
+
+**At the full rate, hourly pull is not dearer unless its searches return more pages** ([`intervals.md`](intervals.md)). With the limits of these runs it costs 4% to 13% less than push, reads about half the pages and misses 7 of the 86 pieces of news. To find the same news it has to search every 15 minutes, at almost twice push's cost, or get about 430 results per search. The $113 against $137 given here before is the second case, if long lists of results cost no more. The columns for the whole feed in `e1.md` and `new_gate/e1.md` rest on the same assumption.
 
 | Result | Gate | Push finds | Scored on | Judge cost, the same 350 monitors |
 |---|---|---|---|---|

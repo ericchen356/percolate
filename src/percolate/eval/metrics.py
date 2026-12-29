@@ -2,7 +2,7 @@
 
 import math
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -125,10 +125,28 @@ def recall_difference(
 ) -> Difference | None:
     """Recall of the first minus the second, on the same monitors. Each bootstrap sample takes
     the same monitors for both, so the interval is much narrower than two separate ones."""
-    order = sorted(first.by_monitor)
-    if order != sorted(second.by_monitor):
+    return paired_difference(
+        first.by_monitor,
+        second.by_monitor,
+        bootstrap_samples=bootstrap_samples,
+        confidence=confidence,
+        seed=seed,
+    )
+
+
+def paired_difference(
+    first: Mapping[str, tuple[int, int]],
+    second: Mapping[str, tuple[int, int]],
+    *,
+    bootstrap_samples: int,
+    confidence: float,
+    seed: int,
+) -> Difference | None:
+    """The same from news found and news wanted per monitor."""
+    order = sorted(first)
+    if order != sorted(second):
         raise ValueError("the two paths were scored on different monitors")
-    table = np.array([[*first.by_monitor[m], second.by_monitor[m][0]] for m in order])
+    table = np.array([[*first[m], second[m][0]] for m in order])
     if not len(order) or not table[:, 1].sum():
         return None
     rng = np.random.default_rng(seed)

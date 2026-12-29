@@ -269,8 +269,17 @@ Every stage has a real implementation. The fakes serve the tests.
 - Config keys: `eval.sweep`, `prices`
 - Ledger events: none
 - Tests: `test_sweep.py`
-- Traps: It works at the full change rate unless told otherwise (D-030). It scales the searches with the interval and leaves the gate and the judge as they were. Cells marked `!` are those where the searches cannot return enough pages for that, so do not quote them. The mark is a best case: a cell without it still needs a replay to show equal recall. `Monitor.schedule` is ignored. A new operation that is done once per page belongs in `SHARED`, or it grows with the monitors. The crossover at a low search price depends on whether pull pays to embed its index, so show both tables. Charging it makes no sense at the price of a bought search.
+- Traps: It works at the full change rate unless told otherwise (D-030). It scales the searches with the interval and leaves the gate and the judge as they were. Cells marked `!` are those where the searches cannot return enough pages for that, so do not quote them. The mark is a best case: a cell without it still needs a replay to show equal recall (`percolate intervals`). `Monitor.schedule` is ignored. A new operation that is done once per page belongs in `SHARED`, or it grows with the monitors. The crossover at a low search price depends on whether pull pays to embed its index, so show both tables. Charging it makes no sense at the price of a bought search.
 - Status: real, without a chart
+
+## src/percolate/eval/intervals.py
+- Role: what gated pull reads, finds and costs at other intervals, from a replay of each, against push of one base run (E2)
+- Run alone: `percolate replay ... --path pull_gated --interval <minutes>`, then `percolate intervals <base run> <run>... --labels <blind-labelled run>`
+- Config keys: `prices`, `eval`. `configs/pull_full_rate.yaml` is the overlay for the full change rate.
+- Ledger events: none
+- Tests: `test_intervals.py`
+- Traps: A run whose searches return fewer pages than those of the base is priced at the full change rate, any other at the rate of the slice. The limits in the overlay fit a slice of 9.3%, so another slice needs others. Pull that reads less costs less: never quote its cost without the news it finds. `scripts/check_full_rate.py` tests that dividing the news and the limits leaves pull the same share.
+- Status: real
 
 ## configs/slice.yaml, scripts/make_news_slice.py
 - Role: the large run: 48 hours of CC-NEWS, thinned evenly, and 2,000 generated monitors in `data/raw/news48/` (not in git)

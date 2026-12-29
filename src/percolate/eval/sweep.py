@@ -2,7 +2,8 @@
 
 Everything follows from the operation counts of one saved run, so no replay is needed. That
 assumes that the mean monitor of the run is the mean monitor at any scale, and that the gate and
-the judge read the same pages at every interval. `reach` shows where the second cannot be true.
+the judge read the same pages at every interval. `reach` shows where the second cannot be true,
+and `percolate intervals` measures it.
 """
 
 import math
