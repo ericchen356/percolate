@@ -6,9 +6,9 @@ The base is `ref2_stories`: 200 push-type monitors that nothing was fitted on, 9
 
 ## At the full rate
 
-A search returns 10 pages on the first run and 40 on later ones, and at most 10 of them go to the judge per run. The feed holds 10.7 times the news of the slice. So these runs divide the limits by 10.7 (1, 4 and 1 page, `configs/pull_full_rate.yaml`) and price the work at the full rate. Push costs $20.7.
+A search returns 10 pages on the first run and 40 on later ones, and at most 10 of them go to the judge per run. The feed holds 10.7 times the news of the slice. So these runs divide the limits by 10.7 (1, 4 and 1 page, and the depth of the rank fusion with them, `configs/pull_full_rate.yaml`) and price the work at the full rate. Push costs $20.7.
 
-| Pull every | Results per search and cap, whole feed | Pages it scores, of push's | Pages it passes to the judge | News found | of these, only in the last run | Recall against push | Delay p50 / p95, upper estimate | Cost | Cost, search at measured compute | Costs the same as push at, per 1,000 searches |
+| Pull every | Results per search and cap, whole feed | Pages it scores, of push's | Pages it passes to the judge | News found | of these, only in the last run | Recall against push | Delay p50 / p95 in the replay | Cost | Cost, search at measured compute | Costs the same as push at, per 1,000 searches |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 15 minutes | 43, 11 | 92% | 96% | 86 | 0 | 0.00 | 9 min / 2 h | $39.3 | $20.1 | $0.015 |
 | 30 minutes | 43, 11 | 73% | 83% | 85 | 2 | -0.01 [-0.04, 0.00] | 31 min / 9 h | $27.6 | $18.0 | $0.14 |
@@ -28,7 +28,7 @@ The limits of today are 40 results and a cap of 10. As far as rounding goes, the
 - **At the measured compute of a search, push does not save money.** Hourly pull with the limits of today costs 27% to 36% less and finds less. Pull that finds the same news costs 1% to 3% less than push, and reads 2% to 4% fewer of the pages for the judge.
 - Longer intervals are cheaper only because they read little. Push could save the same way, with a stricter gate. That was not measured.
 
-Push was not replayed at the full rate, so there is no delay of push to compare with. Why pull's delays are upper estimates is under the limits below.
+Push was not replayed at the full rate, so there is no delay of push to compare with. Why pull's delays are uncertain is under the limits below.
 
 ## On the sampled news
 
@@ -45,7 +45,7 @@ At 15 minutes and 1 hour both paths do the same work, so the $10.6 against $34.5
 
 ## Where the news is lost
 
-Every piece of news that a pull run loses is one of which its searches returned no page that passes the gate. None is lost at the judge or at the cap of judged pages. The cap only delays alerts, because pages over it wait and the last run of a monitor has no cap (D-025). That last run favours pull, most of all at long intervals, as the table shows. On the sampled news it is where 4 of the 84 pieces are found at 6 hours and 25 of 78 at 1 day. A service that never stops has no such run, so its pages would wait longer.
+Every piece of news that a pull run loses is one of which its searches returned no page that passes the gate. None is lost at the judge or at the cap of judged pages. The cap only delays alerts, because pages over it wait and the last run of a monitor has no cap (D-025). That last run favours pull, most of all at long intervals, as the table shows. On the sampled news, 4 of the 84 pieces come in it at 6 hours and 25 of 78 at 1 day. Not all of them are owed to the missing cap: 2 of the 4 and 14 of the 25 were new and within the cap. A service that never stops has no such run, so its pages over the cap would wait longer.
 
 The look-back of 48 hours is as long as the window, so these runs cannot show a loss there.
 
@@ -60,7 +60,7 @@ The look-back of 48 hours is as long as the window, so these runs cannot show a 
   | 1 day | 21.0% | 20.0%, 20.0%, 22.1% | 66 of 86 | 76 of 109 | 18 h | 20 to 21 h |
 
 - **The share of pages holds up.** The news found does at 1 and 6 hours. At 1 day the thirds find less (70% against 77%), because an event with one page here may have several in the feed. So the loss at long intervals is likely smaller than shown.
-- **The delays at the full rate are too long.** Pages wait more often for a cap of 1 than for a cap of 10, as the last columns show. The real step is 10.7 and not 3.
+- **The delays at the full rate are uncertain in both directions.** Pages wait more often for a cap of 1 than for a cap of 10, as the last columns show, which makes the delays too long. The last run ends every wait, which makes them too short where many pieces come only in that run.
 - Near-copies skip the judge, and a fuller feed has more of them for each story. So the judge likely costs less at the full rate than shown, on both paths. The searches then weigh more, and hourly pull would look a little worse.
 - The recall of push is an upper estimate and the labels were written by a model ([`README.md`](README.md)). The difference between the paths depends on this less than each value. At most two alerts per run have no label and count as not found, no more than for push.
 - The 200 monitors were used for earlier results, and nothing was tuned on them. The intervals and the division of the limits were in the plan. The rows with 30 minutes, 86 and 215 results were added after the others had been seen, because fairness audits asked what pull needs to find the same news.

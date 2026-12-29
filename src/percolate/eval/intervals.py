@@ -173,13 +173,15 @@ EXPLAINED = """
 rate: what the run stands for. A run named with --whole-feed has to have the limits of a search
   divided like the news, and its work is priced at the full change rate. Dividing thins the news
   too: an event with one page here may have several in the feed, so pull may lose less news than
-  shown. Its delay is an upper estimate, because pages wait more often for a small cap.
+  shown. Its delay is uncertain: pages wait more often for a small cap, but the last run ends
+  every wait.
 scored, passed, alerted: of the pages that push scored, passed on and alerted on, the share that
   pull read and scored or passed on as well.
 news: pieces of news found, of those wanted. against push: the difference in recall, with its
   interval over monitors.
 last run: news told only in the last run of a monitor, which has no cap of judged pages. A service
-  that never stops has no such run, so there these pages would still wait.
+  that never stops has no such run, so there pages over the cap would still wait. News of the last
+  interval counts here too.
 no label: alerts on pages that nobody labelled. Their news counts as not found.
 even at: the price of 1,000 searches at which both paths cost the same. Pull is dearer above it.
 A path that finds less news is not the same service, so do not quote its cost without the news."""

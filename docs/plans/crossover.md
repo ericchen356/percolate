@@ -78,7 +78,7 @@ Which of the two it is stays open. The price of a search covers the whole search
 
 - On the sampled news, pull does the same work as push at 15 minutes and 1 hour. At 6 hours it finds 84 instead of 86 pieces of news, at 1 day 78.
 - At the full rate, with today's limits and $0.50 per 1,000 searches, hourly pull costs 4% to 13% less than push and finds 79 instead of 86. It is the dearer one above $0.58 to $0.77. At 15 minutes it finds the same news for 90% more than push.
-- **So the crossover at 1 hour and more compares unequal services, unless a search returns more pages.** At 1 hour, about twice today's list is nearly enough (85 of 86), but only with a cap of judged pages that is raised as well. The table at the top holds if pull reads everything that push reads and a longer list costs no more. The chart of slice 4 has to say this, and to show the news found next to the cost.
+- **So the crossover at 1 hour and more compares unequal services, unless a search returns more pages.** At 1 hour, about twice today's list is nearly enough (85 of 86), but with today's cap 13 of them come only in the last run, so the cap has to be raised as well. The table at the top holds if pull reads everything that push reads and a longer list costs no more. The chart of slice 4 has to say this, and to show the news found next to the cost.
 - The loss comes from the number of results per search. The cap of judged pages loses nothing here, because the last run has no cap, but it delays alerts. The look-back could not be tested, because it is as long as the window.
 
 ## Risks
