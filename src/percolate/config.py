@@ -151,6 +151,14 @@ class SweepGrid(Section):
     monitors: tuple[PositiveInt, ...]
 
 
+class TimingSizes(Section):
+    pages: tuple[PositiveInt, ...]
+    monitors: tuple[PositiveInt, ...]
+    calls: PositiveInt
+    rounds: PositiveInt
+    best: PositiveInt
+
+
 class Eval(Section):
     dev_fraction: float = Share
     reference: Path
@@ -158,6 +166,7 @@ class Eval(Section):
     confidence: float = Share
     blind: Blind
     sweep: SweepGrid
+    timing: TimingSizes
 
 
 class TokenPrice(Section):
@@ -168,6 +177,8 @@ class TokenPrice(Section):
 class Prices(Section):
     search: PositiveFloat
     search_compute: PositiveFloat
+    search_compute_per_page: PositiveFloat
+    lookup_compute_per_monitor: PositiveFloat
     search_sweep: tuple[PositiveFloat, ...]
     pull_run_all_in: PositiveFloat
     embed_passage: PositiveFloat

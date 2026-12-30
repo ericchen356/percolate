@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from percolate.config import Config
-from percolate.eval import compare, cost_model, metrics, stories
+from percolate.eval import compare, cost_model, metrics, stories, sweep
 from percolate.rundir import Run
 
 PULL = "pull_gated"
@@ -75,6 +75,7 @@ def measure(base: Run, run: Run, labels: Run, config: Config, *, whole_feed: boo
         for source, path in ((against, "push"), (view, PULL))
     )
     prices, limits = config.prices, run.config.pull
+    compute = sweep.search_compute(against, prices, limits.interval_minutes, factor)
     ours, theirs = _pages(base, "push"), _pages(run, PULL)
     return Row(
         name=run.name,
@@ -104,7 +105,7 @@ def measure(base: Run, run: Run, labels: Run, config: Config, *, whole_feed: boo
         push_usd=cost_model.total_cost(push_ops, prices),
         pull_usd=cost_model.total_cost(pull_ops, prices),
         pull_compute_usd=cost_model.total_cost(
-            pull_ops, prices.model_copy(update={"search": prices.search_compute})
+            pull_ops, prices.model_copy(update={"search": compute})
         ),
         even_at=cost_model.break_even_search_price(push_ops, pull_ops, prices),
     )

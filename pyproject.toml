@@ -12,6 +12,7 @@ dependencies = [
     "pyyaml>=6.0",
     "scikit-learn>=1.5",
     "sentence-transformers>=6.3",
+    "threadpoolctl>=3.5",
     "typer>=0.12",
 ]
 

@@ -1,6 +1,6 @@
 # Plan: the crossover sweep (E2)
 
-Status: **approved by Eric on 2026-12-29.** Slices 1 and 2 are done.
+Status: **approved by Eric on 2026-12-29.** Slices 1, 2 and 3 are done.
 
 ## Goal
 
@@ -80,6 +80,18 @@ Which of the two it is stays open. The price of a search covers the whole search
 - At the full rate, with today's limits and $0.50 per 1,000 searches, hourly pull costs 4% to 13% less than push and finds 79 instead of 86. It is the dearer one above $0.58 to $0.77. At 15 minutes it finds the same news for 90% more than push.
 - **So the crossover at 1 hour and more compares unequal services, unless a search returns more pages.** At 1 hour, about twice today's list is nearly enough (85 of 86), but with today's cap 13 of them come only in the last run, so the cap has to be raised as well. The table at the top holds if pull reads everything that push reads and a longer list costs no more. The chart of slice 4 has to say this, and to show the news found next to the cost.
 - The loss comes from the number of results per search. The cap of judged pages loses nothing here, because the last run has no cap, but it delays alerts. The look-back could not be tested, because it is as long as the window.
+
+## Slice 3: what it shows
+
+`docs/results/timing.md` has the tables. No spend.
+
+- A search grows in a straight line to 52 ms at 100,000 pages. At the full rate it costs $0.00078 per 1,000, 13 times the measured price in the table at the top. So for an operator the column for $0.001 there is nearer than the one for $0.00006.
+- **The open question of slice 1 is answered with the whole time of both.** If both paths pay for the embeddings of the pages, push needs less compute from the first monitor on at 15 minutes, 1 hour and 6 hours, and never at 1 day. If only push pays, it takes 107, 465 and 6,524 monitors, and never at 1 day. These numbers do not change with the amount of news.
+- This moves at most about 0.1% of the cost. For an operator the cost decides nothing.
+- A lookup spends most of its time on results for monitors below the similarity cut. Dropping them first would make it about three times faster at 100,000 monitors. Not built.
+- **Search services charge more than assumed.** For 40 results the lowest list price with a known rule is $5 per 1,000. Whether a longer list costs more depends on the service.
+
+**For slice 4:** the chart should show $5 next to $0.50 and the measured compute. The grid in `prices.search_sweep` has $2 and $7.
 
 ## Risks
 

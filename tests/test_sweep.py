@@ -10,7 +10,7 @@ from percolate import rundir, runner
 from percolate.cli import app
 from percolate.config import load_config
 from percolate.eval import compare, cost_model
-from percolate.eval.sweep import Sweep, reach
+from percolate.eval.sweep import Sweep, reach, search_compute, with_timed_lookup
 from percolate.eval.sweep import report as sweep_report
 from percolate.pull.cron import CronScheduler
 
@@ -148,3 +148,27 @@ def test_the_command_says_what_the_numbers_stand_for(run):
     assert "at 1 times the change rate" in sampled
     assert "extrapolated" in text and "100,000 *" in text
     assert "push saves" in text and "3 hours" in text
+
+
+def test_measured_compute_grows_with_the_index_and_with_the_monitors(run):
+    """3 pages in 3 hours, and searches that look back 48 hours."""
+    prices = CONFIG.prices.model_copy(
+        update={"search_compute_per_page": 2.0, "lookup_compute_per_monitor": 5.0}
+    )
+    view = compare.View(run)
+    for factor in (1, 10):
+        assert search_compute(view, prices, 60, factor) == pytest.approx(2 * 48 * factor)
+        # Two periods of two days are longer than the least look-back.
+        assert search_compute(view, prices, 2880, factor) == pytest.approx(2 * 96 * factor)
+        s = Sweep.of(view, prices, factor)
+        timed = Sweep.of(view, with_timed_lookup(view, prices), factor)
+        compared = s.push["ann_comparison"] * prices.ann_per_million_vectors / 1e6
+        # 3 monitors, looked up by each of the 3 pages.
+        more = 5 * 3 * 3 * factor - compared
+        assert timed.cost("push", 3) - s.cost("push", 3) == pytest.approx(more)
+
+
+def test_the_measured_columns_come_first(run):
+    header = next(x for x in sweep_report(run, CONFIG).splitlines() if x.startswith("interval"))
+    assert header.index("both embed") < header.index("push embeds") < header.index("$0.001")
+    assert "$0.00006" not in header

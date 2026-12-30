@@ -8,7 +8,7 @@ and `percolate intervals` measures it.
 
 import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -118,37 +118,53 @@ def reach(view: compare.View, minutes: float, factor: float) -> float:
     return sum(min(count, most) for count in wanted) / sum(wanted) if wanted else 1.0
 
 
+def search_compute(view: compare.View, prices: Prices, minutes: float, factor: float) -> float:
+    """A search at measured compute. It reads every page of its look-back, so it costs more with
+    more news. The index is taken as full, as in a service that has run for longer than that."""
+    pull = view.run.config.pull
+    back = max(pull.lookback_periods * minutes / 60, pull.min_lookback_hours)
+    return prices.search_compute_per_page * _pages(view) * factor * back / _hours(view)
+
+
+def with_timed_lookup(view: compare.View, prices: Prices) -> Prices:
+    """The lookup at its whole measured time, like the search, and not at the comparison of
+    vectors alone (D-026)."""
+    lookups = _pages(view) * len(view.compared)
+    millions = view.ops("push").get(ledger.ANN_COMPARISON, 0) / 1e6
+    if not millions:
+        return prices
+    price = prices.lookup_compute_per_monitor * lookups / millions
+    return prices.model_copy(update={"ann_per_million_vectors": price})
+
+
+def _pages(view: compare.View) -> int:
+    return view.run.summary["paths"]["push"]["events_ingested"]
+
+
 def report(run: Run, config: Config, factor: float | None = None) -> str:
     """The crossovers, and next to them what the saving is worth in all (`config` is today's).
     `factor` is the change rate against the run. Default: the whole feed (D-030)."""
-    prices, grid = config.prices, config.eval.sweep
+    grid = config.eval.sweep
     view = compare.View(run)
     factor = 1 / view.sampling_fraction if factor is None else factor
+    prices = with_timed_lookup(view, config.prices)
     sweep = Sweep.of(view, prices, factor)
     largest = sweep.monitors
     reached = {minutes: reach(view, minutes, factor) for minutes in grid.intervals_minutes}
     # Costs are only compared at equal recall, and pull cannot find what it cannot read.
     unequal = {m for m, share in reached.items() if share < run.config.rerank.recall_target}
+    measured = {m: search_compute(view, prices, m, factor) for m in grid.intervals_minutes}
 
-    def crossovers(search_prices: Sequence[float], index_charged: bool) -> str:
-        def cell(minutes: float, price: float) -> str:
-            found = sweep.crossover(minutes, price, index_charged=index_charged)
-            text = "never" if found is None else _count(found, largest)
-            return f"{text} !" if minutes in unequal else text
+    def crossover(minutes: float, price: float, index_charged: bool = False) -> str:
+        found = sweep.crossover(minutes, price, index_charged=index_charged)
+        text = "never" if found is None else _count(found, largest)
+        return f"{text} !" if minutes in unequal else text
 
-        rows = [
-            [_interval(m), f"{reached[m]:.1%}", *(cell(m, price) for price in search_prices)]
-            for m in grid.intervals_minutes
-        ]
-        return compare.table(
-            ["interval", "pull reads at most", *map(_per_1000, search_prices)], rows
-        )
-
-    def totals(price: float) -> str:
+    def totals(price: Mapping[float, float]) -> str:
         def cell(monitors: int, minutes: float) -> str:
             if minutes in unequal:
                 return "not equal work"
-            pull = sweep.cost("pull_gated", monitors, minutes, price)
+            pull = sweep.cost("pull_gated", monitors, minutes, price[minutes])
             return f"{_dollars(pull)} ({_saving(sweep.cost('push', monitors), pull)})"
 
         rows = [
@@ -162,8 +178,20 @@ def report(run: Run, config: Config, factor: float | None = None) -> str:
         header = [f"pull, {_interval(minutes)}" for minutes in grid.intervals_minutes]
         return compare.table(["monitors", "push", *header], rows)
 
+    # The compute over the index of the slice alone is not a price at any other change rate.
+    assumed = [price for price in prices.search_sweep if price != prices.search_compute]
+    crossovers = [
+        [
+            _interval(m),
+            f"{reached[m]:.1%}",
+            crossover(m, measured[m], index_charged=True),
+            crossover(m, measured[m]),
+            *(crossover(m, price) for price in assumed),
+        ]
+        for m in grid.intervals_minutes
+    ]
     hours = f"{_hours(view):.0f} hours"
-    compute = _per_1000(prices.search_compute)
+    compute = " to ".join(dict.fromkeys(_per_1000(f(measured.values())) for f in (min, max)))
     fakes = [name for name, kind in run.summary["components"].items() if kind == "fake"]
     lines = []
     if fakes:
@@ -183,22 +211,28 @@ def report(run: Run, config: Config, factor: float | None = None) -> str:
         "  Cells without the mark are not cleared by this: the share is a best case",
         "",
         "monitors from which push costs less, by the price of 1,000 searches.",
-        f"Pull's index is not charged, as for a bought search. {compute} is measured compute on a "
-        "small index, the other prices are assumptions:",
-        crossovers(prices.search_sweep, False),
-        "",
-        "the same for an operator who runs the search and embeds the pages of its index. Two small "
-        "measured prices",
-        "decide it, and the lookup's covers the comparison of vectors only, so 1 or never is open:",
-        crossovers([prices.search_compute], True),
+        f"Measured compute is {compute} here, for an operator who runs the search over the pages "
+        "of its look-back.",
+        "Both paths need the embeddings of the same pages: they are charged to both, or to push "
+        "alone as for a bought search.",
+        "The other prices are assumptions:",
+        compare.table(
+            [
+                "interval",
+                "pull reads at most",
+                "measured, both embed",
+                "measured, push embeds",
+                *map(_per_1000, assumed),
+            ],
+            crossovers,
+        ),
     ]
-    for price, kind in ((prices.search, "assumed"), (prices.search_compute, "measured compute")):
-        lines += [
-            "",
-            f"cost of {hours} at {_per_1000(price)} per 1,000 searches ({kind}), and the share "
-            "that push saves:",
-            totals(price),
-        ]
+    flat = dict.fromkeys(grid.intervals_minutes, prices.search)
+    for price, kind in (
+        (flat, f"{_per_1000(prices.search)} per 1,000 searches (assumed)"),
+        (measured, f"measured compute ({compute} per 1,000 searches)"),
+    ):
+        lines += ["", f"cost of {hours} at {kind}, and the share that push saves:", totals(price)]
     return "\n".join(lines)
 
 

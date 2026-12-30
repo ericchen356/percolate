@@ -4,6 +4,8 @@
 
 **At the full rate, hourly pull with the limits of these runs costs about as much as push, and finds less** ([`intervals.md`](intervals.md)). At $0.50 per 1,000 searches it costs 4% to 13% less on 200 monitors, reads about half the pages and misses 7 of the 86 pieces of news. Above $0.58 to $0.77 per 1,000 searches it is the dearer one. To find the same news it needs more frequent searches, or longer lists of results and a higher cap of judged pages. At that price this costs 22% to 90% more than push, if a longer list costs no more, or 11% more if it may miss one piece. At the measured compute of a search, hourly pull with these limits costs 27% to 36% less than push, and pull that finds the same news 1% to 3% less. The $113 against $137 given here before assumed that a search returns 10.7 times as many pages at the same price.
 
+**The price of a search decides who is cheaper** ([`timing.md`](timing.md)). For 40 results, the lowest list price with a known rule is $5 per 1,000 searches, ten times the price assumed here. At that price hourly pull costs three times as much as push at the full rate, and still finds less. An operator who runs the index pays about $0.0008 per 1,000 searches. Then both paths cost the same to within about 0.1% for the same work.
+
 | Result | Gate | Push finds | Scored on | Judge cost, the same 350 monitors |
 |---|---|---|---|---|
 | [`e1.md`](e1.md) | ms-marco-MiniLM, fitted on 19 dev monitors of the tiny fixture | 9 of 16 (0.56 [0.33, 0.80]) | first reference, 100 monitors | $0.76 |

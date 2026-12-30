@@ -103,10 +103,19 @@ eval:
   sweep:                     # what `percolate sweep` prices, from the counts of one run
     intervals_minutes: [15, 60, 360, 1440]
     monitors: [100, 1000, 10000, 100000]
+  timing:                    # what `percolate timing` measures
+    pages: [10000, 30000, 100000]
+    monitors: [1000, 10000, 100000]
+    calls: 10                # searches or lookups per size and round
+    rounds: 5
+    best: 500                # a lookup that returns no more monitors than this, next to one that returns all
 
 prices:                      # USD (D-007)
   search: 0.0005             # assumption; retrieval only, judging is charged separately
   search_compute: 6.0e-8     # measured 4.4 ms on the news slice, on the vCPU that prices the lookup (D-032)
+  # Both measured with `percolate timing` (docs/results/timing.md), on the same $0.05/h vCPU:
+  search_compute_per_page: 7.5e-12     # 0.54 us for each page in the index of a search
+  lookup_compute_per_monitor: 3.7e-11  # 2.7 us for each monitor in the index, per page looked up
   search_sweep: [6.0e-8, 0.000001, 0.00001, 0.0001, 0.0005, 0.002, 0.007]
   pull_run_all_in: 0.002     # Exa Monitors list price per run, a reference line only
   embed_passage: 1.5e-7      # assumption: 1k passages/s on a $0.526/h GPU

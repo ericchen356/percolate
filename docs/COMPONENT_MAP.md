@@ -269,8 +269,17 @@ Every stage has a real implementation. The fakes serve the tests.
 - Config keys: `eval.sweep`, `prices`
 - Ledger events: none
 - Tests: `test_sweep.py`
-- Traps: It works at the full change rate unless told otherwise (D-030). It scales the searches with the interval and leaves the gate and the judge as they were. Cells marked `!` are those where the searches cannot return enough pages for that, so do not quote them. The mark is a best case: a cell without it still needs a replay to show equal recall (`percolate intervals`). `Monitor.schedule` is ignored. A new operation that is done once per page belongs in `SHARED`, or it grows with the monitors. The crossover at a low search price depends on whether pull pays to embed its index, so show both tables. Charging it makes no sense at the price of a bought search.
+- Traps: It works at the full change rate unless told otherwise (D-030). It scales the searches with the interval and leaves the gate and the judge as they were. Cells marked `!` are those where the searches cannot return enough pages for that, so do not quote them. The mark is a best case: a cell without it still needs a replay to show equal recall (`percolate intervals`). `Monitor.schedule` is ignored. A new operation that is done once per page belongs in `SHARED`, or it grows with the monitors. The crossover at a low search price depends on whether pull pays to embed its index, so show both columns. Charging it makes no sense at the price of a bought search. The measured compute of a search and of a lookup come from `percolate timing`, and the search grows with the look-back and the change rate. `prices.search_compute` is for the small index of a slice, and only `report` uses it.
 - Status: real, without a chart
+
+## src/percolate/eval/timing.py
+- Role: times a search of pull and a lookup of push over growing indexes, made of copies of a slice (E2)
+- Run alone: `percolate timing <run>`, 70 seconds in the environment that made the run
+- Config keys: `eval.timing`. Its results are typed into `prices.search_compute_per_page` and `prices.lookup_compute_per_monitor`.
+- Ledger events: none
+- Tests: `test_timing.py`
+- Traps: Nothing else may run on the machine. One thread, because the price is that of one vCPU. Without `gc.freeze` the garbage collector searches the test indexes and a lookup takes up to three times as long. After a change of either index, measure again and update both prices.
+- Status: real
 
 ## src/percolate/eval/intervals.py
 - Role: what gated pull reads, finds and costs at other intervals, from a replay of each, against push of one base run (E2)

@@ -27,6 +27,7 @@ from percolate.eval import rankers as ranking
 from percolate.eval import report as reporting
 from percolate.eval import stories as telling
 from percolate.eval import sweep as sweeping
+from percolate.eval import timing as timings
 from percolate.eval.labels import load_labels
 from percolate.eval.split import freeze_split as freezing
 from percolate.eval.split import load_split
@@ -554,6 +555,14 @@ def intervals(
     except ValueError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(2) from None
+
+
+@app.command()
+def timing(
+    run: Annotated[Path, typer.Argument(help="A run, for its pages, monitors and settings.")],
+) -> None:
+    """Time a search and a lookup over growing indexes. Close other programs first."""
+    typer.echo(timings.report(_load(run), load_config()))
 
 
 @app.command("generate-monitors")

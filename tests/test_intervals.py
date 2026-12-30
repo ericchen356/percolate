@@ -7,7 +7,8 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 from percolate import rundir, runner
 from percolate.cli import app
 from percolate.config import load_config
-from percolate.eval import blind, intervals
+from percolate.eval import blind, compare, intervals
+from percolate.eval.sweep import search_compute
 
 CONFIG = load_config()
 # Four pages about four events that Acme's monitor wants. The first run comes before most of them.
@@ -80,7 +81,9 @@ def test_at_the_whole_feed_the_work_follows_the_news_and_the_searches_do_not(bas
     work = intervals.measure(base, run, base, free, whole_feed=True).pull_usd
     searches = run.summary["paths"]["pull_gated"]["ops"]["search"]
     assert row.pull_usd == pytest.approx(work + searches * CONFIG.prices.search)
-    assert row.pull_compute_usd == pytest.approx(work + searches * CONFIG.prices.search_compute)
+    # The index holds ten times the pages, so its searches take ten times as long.
+    compute = search_compute(compare.View(base), CONFIG.prices, 60, 10)
+    assert row.pull_compute_usd == pytest.approx(work + searches * compute)
     assert row.even_at == pytest.approx((row.push_usd - work) / searches)
 
 

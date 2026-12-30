@@ -11,7 +11,7 @@ A search returns 10 pages on the first run and 40 on later ones, and at most 10 
 | Pull every | Results per search and cap, whole feed | Pages it scores, of push's | Pages it passes to the judge | News found | of these, only in the last run | Recall against push | Delay p50 / p95 in the replay | Cost | Cost, search at measured compute | Costs the same as push at, per 1,000 searches |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 15 minutes | 43, 11 | 92% | 96% | 86 | 0 | 0.00 | 9 min / 2 h | $39.3 | $20.1 | $0.015 |
-| 30 minutes | 43, 11 | 73% | 83% | 85 | 2 | -0.01 [-0.04, 0.00] | 31 min / 9 h | $27.6 | $18.0 | $0.14 |
+| 30 minutes | 43, 11 | 73% | 83% | 85 | 2 | -0.01 [-0.04, 0.00] | 31 min / 9 h | $27.6 | $18.1 | $0.14 |
 | 1 hour | 215, 54 | 96% | 98% | 86 | 0 | 0.00 | 30 min / 1 h | $25.2 | $20.4 | $0.03 |
 | 1 hour | 86, 21 | 73% | 83% | 85 | 3 | -0.01 [-0.04, 0.00] | 44 min / 8 h | $22.9 | $18.1 | $0.27 |
 | **1 hour** | **43, 11** | 49% | 63% | 79 | 6 | -0.08 [-0.15, -0.02] | 2 h / 21 h | $19.9 | $15.1 | $0.58 |
@@ -22,10 +22,11 @@ A search returns 10 pages on the first run and 40 on later ones, and at most 10 
 The limits of today are 40 results and a cap of 10. As far as rounding goes, they lie between the two rows in bold.
 
 - **With the limits of today, hourly pull costs about as much as push at $0.50 per 1,000 searches** (4% to 13% less), reads about half the pages and misses 7 of the 86 pieces of news that push finds. Above $0.58 to $0.77 per 1,000 searches it is the dearer one. The 7 pieces are on 5 monitors.
-- **To find the same news, pull has to search more often, or get longer lists and a higher cap of judged pages. At this price both cost more than push.** Hourly searches with 215 results and a cap of 54 find all of it for 22% more, and with 86 results and a cap of 21 all but one piece for 11% more. Searching every 15 minutes with today's limits finds all of it for 90% more. This assumes that a longer list costs no more, which has not been checked for any search service.
+- **To find the same news, pull has to search more often, or get longer lists and a higher cap of judged pages. At this price both cost more than push.** Hourly searches with 215 results and a cap of 54 find all of it for 22% more, and with 86 results and a cap of 21 all but one piece for 11% more. Searching every 15 minutes with today's limits finds all of it for 90% more. This assumes that a longer list costs no more. That holds for some search services up to 100 results, and not for others ([`timing.md`](timing.md)).
 - **Longer lists alone are not enough.** With 215 results and today's cap the news found and the cost are the same, but 20 of the 86 pieces come only in the last run of a monitor, which has no cap, and the median delay is 5.6 hours. With 86 results it is 13 of 85. The busy monitors have more pages for the judge than the cap lets through.
 - **The "$113 against $137" for 1,000 monitors in [`lower_cut/e1.md`](lower_cut/e1.md) assumed a search that returns 10.7 times as many pages**, and did not say so. It prices pull that reads every page that push reads. Here that would be $25.4.
-- **At the measured compute of a search, push does not save money.** Hourly pull with the limits of today costs 27% to 36% less and finds less. Pull that finds the same news costs 1% to 3% less than push, and reads 2% to 4% fewer of the pages for the judge.
+- **The assumed $0.50 is low.** For 40 results, the lowest list price with a known rule is $5 per 1,000 searches. At that price hourly pull with today's limits costs $63 against $20.7.
+- **At the measured compute of a search ($0.00078 per 1,000 at the full rate, [`timing.md`](timing.md)), push does not save money.** Hourly pull with the limits of today costs 27% to 36% less and finds less. Pull that finds the same news costs 1% to 3% less than push, and reads 2% to 4% fewer of the pages for the judge.
 - Longer intervals are cheaper only because they read little. Push could save the same way, with a stricter gate. That was not measured.
 
 Push was not replayed at the full rate, so there is no delay of push to compare with. Why pull's delays are uncertain is under the limits below.
