@@ -4,11 +4,11 @@ Gated pull searches an index of pages, push looks up an index of monitors. `perc
 
 ## Result
 
-**For an operator who runs the search index, neither path saves money for the same work.** The searches and lookups are at most about 0.1% of the total, because the judge is 97% of it. Pull that reads less costs less and finds less: at the full rate, hourly pull with today's limits costs 27% to 36% less than push and misses 7 of its 86 pieces of news, and pull that finds the same news costs 1% to 3% less ([`intervals.md`](intervals.md)). So cost is no reason for push here. Its delay is one.
+**For an operator who runs the search index, neither path saves money for the same work.** The searches and lookups are at most about 0.1% of the total, because the judge is 97% of it. Pull that reads less costs less and finds less: at the full rate, hourly pull with today's limits costs 27% to 36% less than push and misses 7 of its 86 pieces of news, with 86 results and a cap of 21 it costs 13% less and misses 1, and pull that finds the same news costs 1% to 3% less ([`intervals.md`](intervals.md)). So cost is no reason for push here. Its delay is one.
 
-**Which path needs less compute depends on how often a monitor searches.** If both paths pay for the embeddings of the pages, and with a look-back of 48 hours, push needs less if pull searches more often than about every 10 hours. If only push pays for them, it also needs enough monitors (table below). With a faster lookup, push would win at longer intervals too: 14 hours at the 1.8 us measured for 1,000 monitors, and 34 hours at the 0.77 us of a lookup that returns only the best.
+**Which path needs less compute depends on how often a monitor searches.** If both paths pay for the embeddings of the pages, and with a look-back of 48 hours, push needs less if pull searches more often than about every 10 hours. If only push pays for them, it also needs enough monitors (table below). With a faster lookup, push would win at longer intervals too: up to 14 hours at the 1.8 us measured for 1,000 monitors, and at every interval at the 0.77 us of a lookup that returns only the best of 100,000. From an interval of 1 day on, the look-back is two intervals, so pull reads each page twice however rarely it searches.
 
-**For a buyer of searches, the price list decides.** For 40 results, the lowest list price with a known rule is $5 per 1,000 searches. The $0.50 assumed here is below every list price whose rule was found, which favours pull. Serper may be near it.
+**For a buyer of searches, the price list decides.** For 40 results, the lowest list price with a known rule is about $5 per 1,000 searches. The $0.50 assumed here is below every list price whose rule was found, which favours pull. Serper may be near it.
 
 ## Time by size of the index
 
@@ -46,7 +46,7 @@ From `percolate sweep runs/news1000`, 1,000 monitors and 48 hours. Both paths ne
 - The command prints 1 in the whole first column, because the price of a lookup leaves out its fixed part, about 0.02 ms. The table has it.
 - The first column fits an operator who runs both on the same pages. The second fits one who has a search index already and adds push to it without reusing its vectors.
 - **These numbers do not depend on the amount of news.** With more pages, a search reads more and push looks up more often, by the same factor.
-- At 1 day the result hangs on the slow lookup. With the 0.77 us of the fast one, push would need less there too, from about 10,000 monitors on.
+- At 1 day the result hangs on the slow lookup. With the 0.77 us of the fast one, push would need less there too, from somewhere between 1,000 and 10,000 monitors on.
 - The total hardly moves. For 1,000 monitors and searches every 15 minutes both paths cost $113 at the full rate (10.7 times the news of the slice), and push saves 0.1%. The run behind the $113 used the stand-in for stories, so it is no final cost. The crossovers do not depend on that, because the judge costs both paths the same.
 
 ## What search services charge
@@ -66,11 +66,12 @@ List prices, read on 2026-12-30 from the pages of the services. Prices per 1,000
 
 \* If one response can hold that many, which the pages do not say.
 
-- [Serper](https://serper.dev) lists $0.30 to $1 per 1,000 credits in bundles. How many results a credit buys was not found, so it is the one service that may be near $0.50. Tavily and Perplexity return at most 20 results.
+- The table has the entry plans. In Firecrawl's Scale plan ($599 for 1 million credits, billed yearly) 40 results cost $4.79. Linkup also lists $1 for a search of the web as of a past date, which is no use for a monitor, and $0.25 for custom deployments.
+- [Serper](https://serper.dev) lists $0.30 to $1 per 1,000 credits in bundles. How many results a credit buys was not found, so it may be near $0.50. Tavily and Perplexity return at most 20 results.
 - **At $5 per 1,000 searches, hourly pull with today's limits costs $63 for the 200 monitors of `intervals.md`, against $20.7 for push**, and misses 7 of the 86 pieces of news. Where the price is flat up to 100 results, as at You.com, pull with 86 results and a cap of 21 costs $66 and misses 1. At the assumed $0.50 the two cost $19.9 and $22.9.
 - **Whether a longer list costs more depends on the service.** Where it does not, the 11% more for 86 results at $0.50 holds as it is. The list of 215 results, with which hourly pull finds all of the news, is over the limit of three of these services, and only Firecrawl states a price that covers it.
 - Paging and extra results are computed from the stated rules. That each page of Brave is billed as a request is an inference. Large customers may pay less.
-- These services search the whole web, and some return the text of a page or remove repeats. Pull here gets 48 hours of news, and its text for free. So this shows the level of the prices, and is no offer for the same service. The $2 of Exa Monitors for a run may include judging (D-007), which pull pays for separately here.
+- These services search the whole web, and some return the text of a page or remove repeats. Pull here gets 48 hours of news, and its text for free. So this shows the level of the prices, and is no offer for the same service. The $2 of Exa Monitors for 1,000 runs may include judging (D-007), which pull pays for separately here.
 
 ## What limits this result
 
@@ -79,8 +80,8 @@ List prices, read on 2026-12-30 from the pages of the services. Prices per 1,000
 - Adding pages or monitors to an index is not timed. Pull has the larger index to keep, so this favours pull.
 - The index is full from the start, as in a service that has run for 48 hours. In the replays it fills up, which is why their searches took 3.7 to 4.4 ms on average. A full index is right for a steady service, and makes searches dearer than in the replays.
 - A search skips 928 pages that the monitor has settled, the mean of the runs. With longer lists or shorter intervals it is more (3,800 at 15 minutes), and the search slower. Favours pull a little.
-- **The garbage collector does not visit the indexes. This helps only push.** Otherwise a lookup took 73 to 75 ms at 10,000 monitors and 356 to 359 ms at 100,000, and searches did not change. A service in Python would have to do the same (one call), or push would need more compute at 6 hours too.
+- **The garbage collector does not visit the indexes. This helps only push.** Otherwise a lookup took 73 to 75 ms at 10,000 monitors and 356 to 359 ms at 100,000, and searches did not change. A service in Python would have to do the same (one call), or push would need more compute at 6 hours too, at about 10,000 monitors.
 - The vCPU price is an assumption, the same for both.
-- The chart of [`lower_cut/e1.md`](lower_cut/e1.md) marks $0.00006 as measured in its panel for the whole feed as well. There it should be 13 times as much, which adds $0.04 to $113.
+- The chart of [`lower_cut/e1.md`](lower_cut/e1.md) marks $0.00006 as measured in its panel for the whole feed as well. There it should be 13 times as much, which adds $0.03 to $113.
 
 `percolate timing runs/ref2_stories` measures the times in 70 seconds. It needs the stored embeddings, and makes no API call.
