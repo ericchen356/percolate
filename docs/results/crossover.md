@@ -2,19 +2,19 @@
 
 ![News found, cost at three prices of a search, crossover and saving](crossover.png)
 
-**The price of a search decides, and the number of monitors hardly matters.** The design expected a crossover at some number of monitors. At $0.50 per 1,000 searches or more, push is the cheaper one from 1 monitor on against hourly pull that reads the same pages, and saves 19% or more. Against daily pull it is from 16 monitors on, but there it saves only about 1%. For an operator who runs the search index there is a crossover up to an interval of about 10 hours, and it is worth about 0.1% of the cost.
+**The price of a search decides, and the number of monitors hardly matters.** The design expected a crossover at some number of monitors. At $0.50 per 1,000 searches, push is cheaper from 1 monitor on than hourly pull that reads the same pages, which takes about 5 times today's list and cap. For 200 monitors it saves 19%, and 70% at $5. Against daily pull that reads the same pages it is cheaper from 16 monitors on at $0.50, but saves only about 1%. **With today's limits pull reads less and costs less:** at $0.50 hourly pull costs 4% to 13% less than push and misses 7 of its 86 pieces of news, and daily pull costs 82% less and misses 36. For an operator who runs the search index there is a crossover up to an interval of about 10 hours, and it is worth about 0.1% of the cost.
 
 All costs here are for 200 monitors and 48 hours, estimated for the whole feed (10.7 times the news of the run). Push costs $20.7 and finds 86 of the 92 pieces of news.
 
 | Price of 1,000 searches | Pull that finds the same news | Pull that finds less |
 |---|---|---|
-| $5, lowest list price with a known rule | Every 15 minutes: 10 times the cost of push. Hourly: 3.3 times, but this service does not return lists that long | Hourly: 3 times the cost of push, misses 1 or 7 of its 86. Every 6 hours: 27% less, misses 19 |
-| $0.50, assumed | Every 15 minutes: 90% more. Hourly: 22% more, with 5 times today's list and cap | Hourly: 11% more and misses 1, or with today's limits 4% to 13% less and misses 7. Every 6 hours: 62% less, misses 19 |
-| $0.00078, own index | Every 15 minutes or hourly: 1% to 3% less | Hourly: 13% less and misses 1, or with today's limits 27% to 36% less and misses 7. Every 6 hours: 66% less, misses 19 |
+| $5, lowest list price with a known rule | Every 15 minutes: 10 times the cost of push. Hourly: 3.3 times, but this service does not return lists that long | Hourly: 3 times the cost of push, misses 1 or 7 of its 86. Every 6 hours: 27% less, misses 19. Every day: 74% less, misses 36 |
+| $0.50, assumed | Every 15 minutes: 90% more. Hourly: 22% more, with 5 times today's list and cap | Hourly: 11% more and misses 1, or with today's limits 4% to 13% less and misses 7. Every 6 hours: 62% less, misses 19. Every day: 82% less, misses 36 |
+| $0.00078, own index | Every 15 minutes or hourly: 1% to 3% less | Hourly: 13% less and misses 1, or with today's limits 27% to 36% less and misses 7. Every 6 hours: 66% less, misses 19. Every day: 83% less, misses 36 |
 
 - **A buyer of searches who wants the same news saves money with push.** At $0.50, a buyer who can miss 7 of 86 pieces pays less for pull.
 - **An operator of the index saves nothing.** There the case for push is its delay: seconds at the median in E1, against about half an interval for pull.
-- **One rival is missing: pull without the gate.** For an operator it may cost about as much as push, see the limits below.
+- **One rival is missing: pull without the gate.** For an operator, hourly pull without the gate may cost about as much as push, and less at longer intervals. See the limits below.
 
 ## News found next to the cost
 
@@ -55,7 +55,7 @@ Share of the cost that push saves on such pull, for 200 monitors:
 | 6 hours ! | -0.1% | 3.6% | 28% |
 | 1 day ! | -0.1% | 0.9% | 8.7% |
 
-! With today's limits pull cannot read the same pages at the full rate, so these rows need longer lists and a higher cap. The columns with a price assume that a longer list costs no more. At $5 such lists are not sold: on hourly pull with 86 results, which misses 1 piece, push saves 69%.
+! With today's limits pull cannot read the same pages at the full rate, so these rows need longer lists and a higher cap: in the best case lists of about 110 results at 1 hour, 680 at 6 hours and 2,700 at 1 day. The columns with a price assume that a longer list costs no more. At $5 such lists are not sold: on hourly pull with 86 results, which misses 1 piece, push saves 69%.
 
 \* Extrapolated beyond the 200 monitors of the run. The run with 1,000 monitors gives 465 and 6,524. The gate and the judge cost both paths the same, so the crossover does not depend on them.
 

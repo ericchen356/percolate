@@ -100,13 +100,14 @@ def caption(result: Result) -> str:
             "monitors, so that rival is missing.",
             f"Today a search returns {pull.later_run_candidates} results and "
             f"{pull.max_judged_per_run} pages per run go to the judge.",
-            "Every length of list has the same price here. * Not sold: the service with the list "
-            f"price returns at most {result.config.prices.search_listed_results} results.",
+            "Every length of list has the same price here. The service with the list "
+            f"price returns at most {result.config.prices.search_listed_results} results, so a "
+            "longer list is not sold there.",
             "The lower panels assume that pull reads every page that push reads. With the limits "
             f"of today that is possible only at: {', '.join(enough) or 'none of the intervals'}. "
             "The hollow dots need longer lists and a higher cap.",
             "Push pays for the embeddings of the pages and pull does not. If pull paid for its own "
-            "too, the curve of the own index would lie at 1 to a few monitors and end at the same "
+            "too, the curve of the own index would start at 1 and stay low, and end at the same "
             "interval.",
             "Prices other than those of the judge and the list price are assumptions or measured "
             "compute.",
@@ -241,7 +242,7 @@ def _cost_panel(axis: Any, result: Result, hours: str) -> None:
             axis.plot(usd, at, **_dot(color))
         # The cheapest and the dearest, so that neither side of the range goes unread.
         axis.annotate(_cost(costs[0]), (costs[0], at), **{**_beside(-9), "ha": "right"})
-        text = _cost(costs[-1]) + ("" if result.sold(row) else " *")
+        text = _cost(costs[-1]) + ("" if result.sold(row) else ", not sold")
         axis.annotate(text, (costs[-1], at), **_beside(9))
     for price, name, color in zip(result.prices(result.minutes), names, PRICES, strict=True):
         axis.plot([], [], **_dot(color), linestyle="none", label=f"{_per_1000(price)}, {name}")

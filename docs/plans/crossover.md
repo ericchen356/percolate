@@ -97,7 +97,7 @@ Which of the two it is stays open. The price of a search covers the whole search
 
 `docs/results/crossover.md` has the chart, drawn by `percolate crossover`. No spend.
 
-- The price of a search decides and the number of monitors hardly matters, because both paths pay the judge, and pull its searches, for each monitor. On hourly pull that reads the same pages push saves 19% at $0.50 and 70% at $5, from about 20 monitors on, and nothing at the measured compute. On daily pull at $0.50 it saves 1%, so the crossover at 16 monitors there is worth little.
+- The price of a search decides and the number of monitors hardly matters, because both paths pay the judge, and pull its searches, for each monitor. On hourly pull that reads the same pages push saves 19% at $0.50 and 70% at $5, for 200 monitors, and nothing at the measured compute. On daily pull that reads the same pages it saves 1% at $0.50, so the crossover at 16 monitors there is worth little. With today's limits daily pull costs 82% less than push at $0.50 and misses 36 of its 86 pieces of news.
 - The chart uses the 200 reference monitors for all panels, so the news and the costs belong together. The run with 1,000 monitors gives the same crossovers (6,524 instead of 6,521 at 6 hours).
 - **Rule 1 is not met in full.** Ungated pull has no line, because it never ran on these monitors. By its counts on the first reference, its judge cost at the full rate stays near $21 for 200 monitors, since nearly every run fills its cap already. This is an estimate, because D-029 quotes no cost from a sample. That is about the cost of push, so for an operator it is a rival that this plan has not measured. A replay with divided limits costs about $2.50 and labels for its new alerts, more than is left.
 
