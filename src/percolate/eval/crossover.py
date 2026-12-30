@@ -1,5 +1,5 @@
 """The E2 result as a chart: what each way of pulling finds and costs next to push, and from how
-many monitors push is the cheaper one.
+many monitors push is the cheaper one, with what that saves.
 
 The upper panels come from replays (`intervals`), the lower ones from the counts of the base run
 (`sweep`). Every panel shows the same three prices of a search, because the price decides who is
@@ -32,9 +32,22 @@ class Result:
     config: Config
 
     @property
+    def monitors(self) -> int:
+        return self.sweep.monitors
+
+    @property
     def minutes(self) -> float:
         """The interval of the headline, at which the base run pulled."""
         return self.sweep.interval_minutes
+
+    def equal(self, minutes: float) -> bool:
+        """Whether pull can read what push reads with the limits of the base run, at best."""
+        share = sweep.reach(self.view, minutes, self.factor)
+        return share >= self.config.rerank.recall_target
+
+    def sold(self, row: intervals.Row) -> bool:
+        """Whether the service with the list price returns lists of this length."""
+        return row.limits[1] * self.factor <= self.config.prices.search_listed_results
 
     def prices(self, minutes: float) -> tuple[float, float, float]:
         """Of one search: on an own index, as assumed so far, and as listed by a service."""
@@ -42,9 +55,9 @@ class Result:
         own = sweep.search_compute(self.view, prices, minutes, self.factor)
         return own, prices.search, prices.search_listed
 
-    def saving(self, monitors: int, price: float) -> float:
+    def saving(self, monitors: int, minutes: float, price: float) -> float:
         """The share that push saves on pull that reads the same pages."""
-        pull = self.sweep.cost("pull_gated", monitors, self.minutes, price)
+        pull = self.sweep.cost("pull_gated", monitors, minutes, price)
         return 1 - self.sweep.cost("push", monitors) / pull
 
 
@@ -52,9 +65,15 @@ def collect(base: Run, runs: Sequence[Run], labels: Run, config: Config) -> Resu
     """`runs` stand for the whole feed, so their limits have to be divided to fit."""
     if not runs:
         raise ValueError("the chart needs at least one replay of gated pull")
+    if len({run.folder for run in runs}) < len(runs):
+        raise ValueError("a replay was given twice")
     rows = [intervals.measure(base, run, labels, config, whole_feed=True) for run in runs]
     view = compare.View(base)
     factor = 1 / view.sampling_fraction
+    today = config.pull
+    limits = (today.first_run_candidates, today.later_run_candidates, today.max_judged_per_run)
+    if factor > 1 and (whole := [row.name for row in rows if row.limits == limits]):
+        raise ValueError(f"the limits of {', '.join(whole)} were not divided like the news")
     prices = sweep.with_timed_lookup(view, config.prices)
     return Result(
         base=base,
@@ -70,27 +89,25 @@ def caption(result: Result) -> str:
     summary, grid = result.base.summary, result.config.eval.sweep
     fakes = [name for name, kind in summary["components"].items() if kind == "fake"]
     pull = result.config.pull
-    enough = [
-        interval(m)
-        for m in grid.intervals_minutes
-        if sweep.reach(result.view, m, result.factor) >= result.config.rerank.recall_target
-    ]
+    enough = [interval(m) for m in grid.intervals_minutes if result.equal(m)]
     return " ".join(
         [
             f"Run `{result.base.name}` on `{summary['fixture']}`, "
-            f"{len(result.view.compared):,} push-type monitors, priced at {result.factor:.3g} "
+            f"{result.monitors:,} push-type monitors, priced at {result.factor:.3g} "
             "times its change rate, which is the whole feed.",
             "Pull has the gate, judge and stories of push. Each way of pulling was replayed with "
             "its limits divided like the news. Pull without the gate did not run on these "
-            "monitors.",
+            "monitors, so that rival is missing.",
             f"Today a search returns {pull.later_run_candidates} results and "
             f"{pull.max_judged_per_run} pages per run go to the judge.",
-            "Every length of list has the same price here. The service with the list price "
-            "returns at most 100 results.",
+            "Every length of list has the same price here. * Not sold: the service with the list "
+            f"price returns at most {result.config.prices.search_listed_results} results.",
             "The lower panels assume that pull reads every page that push reads. With the limits "
-            f"of today that is possible only at: {', '.join(enough) or 'none of the intervals'}.",
+            f"of today that is possible only at: {', '.join(enough) or 'none of the intervals'}. "
+            "The hollow dots need longer lists and a higher cap.",
             "Push pays for the embeddings of the pages and pull does not. If pull paid for its own "
-            "too, the curve of the own index would lie at 1 and end at the same interval.",
+            "too, the curve of the own index would lie at 1 to a few monitors and end at the same "
+            "interval.",
             "Prices other than those of the judge and the list price are assumptions or measured "
             "compute.",
             "Wanted news was labelled by a model and not checked by a person.",
@@ -103,50 +120,62 @@ def markdown(result: Result) -> str:
     """The numbers of the chart."""
     push, (own, assumed, listed) = result.rows[0], result.prices(result.minutes)
     wanted = f"News found, of {push.wanted}"
-    header = [
-        *("Path", wanted, "of these, only in the last run", f"own index ({_per_1000(own)})"),
-        *(_per_1000(assumed), _per_1000(listed)),
-    ]
+    names = [f"own index ({_per_1000(own)})", _per_1000(assumed), _per_1000(listed)]
     found = [["Push", str(push.push_found), "0", *[_cost(push.push_usd)] * 3]]
-    found += [
-        [_name(result, row), str(row.found), str(row.found_last), *map(_cost, _costs(row))]
-        for row in result.rows
-    ]
+    for row in result.rows:
+        costs = [*map(_cost, _costs(row))]
+        costs[-1] += "" if result.sold(row) else ", not sold"
+        found.append([_name(result, row), str(row.found), str(row.found_last), *costs])
     grid = result.config.eval.sweep
-    crossovers = []
-    for minutes in grid.intervals_minutes:
-        prices = result.prices(minutes)
-        cells = [
-            _crossover(result, minutes, prices[0], index_charged=True),
-            *(_crossover(result, minutes, price) for price in prices),
+
+    def mark(minutes: float) -> str:
+        return interval(minutes) + ("" if result.equal(minutes) else " !")
+
+    def count(monitors: int | None) -> str:
+        return "never" if monitors is None else f"{monitors:,}{_beyond(result, monitors)}"
+
+    def savings(monitors: int, minutes: float) -> list[str]:
+        return [f"{result.saving(monitors, minutes, p):+.1%}" for p in result.prices(minutes)]
+
+    crossovers = [
+        [
+            mark(m),
+            count(result.sweep.crossover(m, result.prices(m)[0], index_charged=True)),
+            *(count(result.sweep.crossover(m, price)) for price in result.prices(m)),
         ]
-        crossovers.append([interval(minutes), *cells])
+        for m in grid.intervals_minutes
+    ]
+    paid = ["own index, both pay for embeddings", "own index, only push pays"]
     return "\n".join(
         [
             caption(result),
             "",
-            *compare.markdown_table(header, found),
+            *compare.markdown_table(["Path", wanted, "only in the last run", *names], found),
             "",
             "Monitors from which push costs less than pull that reads the same pages, by the "
             "price of 1,000 searches:",
             "",
-            *compare.markdown_table(
-                [
-                    *("Pull", "own index, both pay for embeddings", "own index, push pays"),
-                    *(_per_1000(assumed), _per_1000(listed)),
-                ],
-                crossovers,
-            ),
+            *compare.markdown_table(["Pull every", *paid, *names[1:]], crossovers),
             "",
-            f"Share that push saves on such pull, {_every(result.minutes)}:",
+            f"Share that push saves on such pull, {result.monitors:,} monitors:",
             "",
             *compare.markdown_table(
-                ["Monitors", "own index", _per_1000(assumed), _per_1000(listed)],
+                ["Pull every", *names],
+                [[mark(m), *savings(result.monitors, m)] for m in grid.intervals_minutes],
+            ),
+            "",
+            f"The same {_every(result.minutes)}, by the number of monitors:",
+            "",
+            *compare.markdown_table(
+                ["Monitors", *names],
                 [
-                    [f"{n:,}", *(f"{result.saving(n, p):+.1%}" for p in (own, assumed, listed))]
-                    for n in grid.monitors
+                    [f"{n:,}{_beyond(result, n)}", *savings(n, result.minutes)]
+                    for n in (1, *grid.monitors)
                 ],
             ),
+            "",
+            f"* extrapolated beyond the {result.monitors:,} monitors of the run",
+            "! with the limits of the run pull cannot read the same pages",
         ]
     )
 
@@ -160,7 +189,7 @@ def draw(result: Result, path: Path) -> None:
     hours = f"{sweep.window_hours(result.view):.0f} hours"
     frame(
         figure,
-        f"Push against pull at three prices of a search: {len(result.view.compared):,} "
+        f"Push against pull at three prices of a search: {result.monitors:,} "
         f"monitors, {hours}, estimated for the whole feed",
         caption(result),
     )
@@ -204,19 +233,22 @@ def _cost_panel(axis: Any, result: Result, hours: str) -> None:
     axis.axvline(push, color=MUTED, linewidth=1.5, linestyle=DASHES, zorder=1)
     axis.plot(push, 0, **_dot(PUSH))
     axis.annotate(_cost(push), (push, 0), **_beside(9))
-    names = ("own index", "assumed until now", "lowest list price with a known rule")
+    names = ("own index", "assumed", "lowest list price with a known rule")
     for at, row in enumerate(result.rows, start=1):
         costs = _costs(row)
         axis.plot([min(costs), max(costs)], [at, at], color=FOUND_LATE, linewidth=2, zorder=1)
         for usd, color in zip(costs, PRICES, strict=True):
             axis.plot(usd, at, **_dot(color))
-        axis.annotate(_cost(costs[-1]), (costs[-1], at), **_beside(9))
+        # The cheapest and the dearest, so that neither side of the range goes unread.
+        axis.annotate(_cost(costs[0]), (costs[0], at), **{**_beside(-9), "ha": "right"})
+        text = _cost(costs[-1]) + ("" if result.sold(row) else " *")
+        axis.annotate(text, (costs[-1], at), **_beside(9))
     for price, name, color in zip(result.prices(result.minutes), names, PRICES, strict=True):
         axis.plot([], [], **_dot(color), linestyle="none", label=f"{_per_1000(price)}, {name}")
     axis.set_xscale("log")
     axis.xaxis.set_major_formatter(FuncFormatter(lambda value, _: dollars(value)))
     axis.xaxis.set_minor_formatter(NullFormatter())
-    axis.margins(x=0.1)
+    axis.margins(x=0.13)
     axis.set_xlabel(f"Cost of {hours} (log scale). Dashed: push")
     axis.tick_params(labelleft=False)
     clean(axis, "Cost, by the price of 1,000 searches", "x")
@@ -231,7 +263,7 @@ def _count_panel(axis: Any, result: Result) -> None:
     grid = result.config.eval.sweep
     low, high = min(grid.intervals_minutes), max(grid.intervals_minutes)
     most = max(grid.monitors)
-    steps = [low * (high / low) ** (i / STEPS) for i in range(STEPS + 1)]
+    steps = _steps(low, high)
     for place, color in enumerate(PRICES):
         found = [
             (m, n)
@@ -250,53 +282,69 @@ def _count_panel(axis: Any, result: Result) -> None:
             n = result.sweep.crossover(m, result.prices(m)[place])
             if n is None or n > most:
                 continue
-            axis.plot(m, n, **_dot(color))
+            axis.plot(m, n, **_dot(color, hollow=not result.equal(m)))
             if ends:
-                axis.annotate(f"{n:,}", (m, n), **{**_beside(0), "xytext": (0, 11), "ha": "right"})
-    axis.set_xscale("log")
+                # Away from the line that marks the size of the run.
+                below = {**_beside(8), "xytext": (8, -9)}
+                above = {**_beside(0), "xytext": (0, 11), "ha": "right"}
+                axis.annotate(f"{n:,}", (m, n), **(below if n <= result.monitors else above))
+    axis.axhline(result.monitors, color=MUTED, linewidth=1.5, linestyle=DASHES, zorder=1)
+    axis.annotate(
+        f"{result.monitors:,} in the run, extrapolated above",
+        *((1, result.monitors),),
+        xycoords=("axes fraction", "data"),
+        **{"xytext": (0, 4), "textcoords": "offset points", "ha": "right"},
+        **{"color": MUTED, "fontsize": 9},
+    )
     axis.set_yscale("log")
-    axis.set_xticks(grid.intervals_minutes, [interval(m) for m in grid.intervals_minutes])
-    axis.minorticks_off()
-    axis.set_xlim(low / 1.25, high * 1.9)
     axis.set_ylim(0.7, most)
     axis.set_yticks([10**i for i in range(6) if 10**i <= most])
     axis.yaxis.set_major_formatter(lambda value, _: f"{value:,.0f}")
-    axis.set_xlabel("Pull every (log scale), if it reads the same pages as push")
     axis.set_ylabel("Monitors (log scale)")
+    _by_interval(axis, grid.intervals_minutes)
     clean(axis, "Monitors from which push is cheaper", "y")
 
 
 def _saving_panel(axis: Any, result: Result) -> None:
-    most = max(result.config.eval.sweep.monitors)
-    counts = sorted({round(most ** (i / STEPS)) for i in range(STEPS + 1)})
-    ran = result.sweep.monitors
+    """What the crossover beside it is worth."""
+    minutes = result.config.eval.sweep.intervals_minutes
+    steps = _steps(min(minutes), max(minutes))
     axis.axhline(0, color=MUTED, linewidth=1.5, linestyle=DASHES, zorder=1)
-    for price, color in zip(result.prices(result.minutes), PRICES, strict=True):
-        axis.plot(counts, [result.saving(n, price) for n in counts], color=color, linewidth=2)
-        value = result.saving(most, price)
-        text = "about 0%" if abs(value) < 0.005 else f"{value:.0%}"
-        axis.annotate(text, (most, value), **_beside(6))
-    axis.axvline(ran, color=MUTED, linewidth=1.5, linestyle=DASHES, zorder=1)
-    axis.annotate(
-        f"{ran:,} in the run,\nextrapolated above",
-        *((ran, 0.97),),
-        xycoords=("data", "axes fraction"),
-        **{"xytext": (5, 0), "textcoords": "offset points", "va": "top"},
-        **{"color": MUTED, "fontsize": 9},
-    )
+    for place, color in enumerate(PRICES):
+
+        def saved(m: float, place: int = place) -> float:
+            return result.saving(result.monitors, m, result.prices(m)[place])
+
+        axis.plot(steps, [saved(m) for m in steps], color=color, linewidth=2)
+        for m in minutes:
+            axis.plot(m, saved(m), **_dot(color, hollow=not result.equal(m)))
+            if place:  # on an own index it is about 0 at every interval
+                last = m == max(minutes)  # there the curves run together
+                at = _beside(9) if last else {**_beside(3), "xytext": (3, 12)}
+                axis.annotate(f"{saved(m):.0%}", (m, saved(m)), **at)
+    axis.annotate("about 0%", (min(minutes), 0), **{**_beside(0), "xytext": (0, -13)})
+    axis.set_ylim(-0.12, 1.04)
+    axis.set_yticks([0, 0.25, 0.5, 0.75, 1], ["0%", "25%", "50%", "75%", "100%"])
+    _by_interval(axis, minutes)
+    clean(axis, f"Share that push saves, {result.monitors:,} monitors", "y")
+
+
+def _steps(low: float, high: float) -> list[float]:
+    return [low * (high / low) ** (i / STEPS) for i in range(STEPS + 1)]
+
+
+def _by_interval(axis: Any, minutes: Sequence[float]) -> None:
     axis.set_xscale("log")
-    axis.set_xlim(1, most * 2.6)
-    axis.set_ylim(-0.25, 1)
-    axis.set_yticks([-0.25, 0, 0.25, 0.5, 0.75, 1], ["-25%", "0%", "25%", "50%", "75%", "100%"])
-    axis.set_xticks([10**i for i in range(6) if 10**i <= most])
+    axis.set_xticks(minutes, [interval(m) for m in minutes])
     axis.minorticks_off()
-    axis.xaxis.set_major_formatter(lambda value, _: f"{value:,.0f}")
-    axis.set_xlabel("Monitors (log scale), if pull reads the same pages as push")
-    clean(axis, f"Share that push saves, pull {_every(result.minutes)}", "y")
+    axis.set_xlim(min(minutes) / 1.25, max(minutes) * 1.9)
+    axis.set_xlabel("Pull every (log scale), if it reads the same pages as push")
 
 
-def _dot(color: str) -> dict[str, Any]:
+def _dot(color: str, *, hollow: bool = False) -> dict[str, Any]:
     ring = {"markeredgecolor": SURFACE, "markeredgewidth": 1.5}
+    if hollow:
+        ring = {"markeredgecolor": color, "markeredgewidth": 2, "markerfacecolor": SURFACE}
     return {"marker": "o", "markersize": 9, "color": color, "zorder": 3, **ring}
 
 
@@ -317,9 +365,8 @@ def _costs(row: intervals.Row) -> tuple[float, float, float]:
     return row.pull_compute_usd, row.pull_usd, row.pull_listed_usd
 
 
-def _crossover(result: Result, minutes: float, price: float, *, index_charged: bool = False) -> str:
-    found = result.sweep.crossover(minutes, price, index_charged=index_charged)
-    return "never" if found is None else f"{found:,}"
+def _beyond(result: Result, monitors: int) -> str:
+    return " *" if monitors > result.monitors else ""
 
 
 def _every(minutes: float) -> str:

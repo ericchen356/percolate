@@ -568,6 +568,8 @@ def crossover(
     out: Annotated[Path, typer.Option(help="Where the chart goes.")],
 ) -> None:
     """Draw what push and each way of pulling find and cost, and print the numbers."""
+    if out.suffix != ".png":
+        raise typer.BadParameter("--out has to be a .png file")
     try:
         result = crossing.collect(
             _load(base), [_load(r) for r in runs], _load(labels), load_config()

@@ -40,7 +40,7 @@ def base(save):
 @pytest.fixture
 def replays(save):
     return [
-        save("rare", ["pull_gated"], interval_minutes=1440),
+        save("rare", ["pull_gated"], interval_minutes=1440, later_run_candidates=4),
         save("short", ["pull_gated"], later_run_candidates=4),
         save("long", ["pull_gated"], later_run_candidates=20),
     ]
@@ -70,11 +70,11 @@ def test_the_curves_are_those_of_the_sweep(base, replays):
     assert (assumed, listed) == (CONFIG.prices.search, CONFIG.prices.search_listed)
     for price in (own, assumed, listed):
         push, pull = sweep.cost("push", 50), sweep.cost("pull_gated", 50, HOUR, price)
-        assert result.saving(50, price) == pytest.approx(1 - push / pull)
+        assert result.saving(50, HOUR, price) == pytest.approx(1 - push / pull)
         first = sweep.crossover(HOUR, price)
         if first is not None:
-            assert result.saving(first, price) > 0
-            assert first == 1 or result.saving(first - 1, price) <= 0
+            assert result.saving(first, HOUR, price) > 0
+            assert first == 1 or result.saving(first - 1, HOUR, price) <= 0
 
 
 def test_the_table_has_the_news_next_to_every_cost(base, replays):
@@ -86,6 +86,23 @@ def test_the_table_has_the_news_next_to_every_cost(base, replays):
     # The scope has to travel with the numbers.
     for scope in ("2 push-type monitors", "10 times", "Stand-ins", "labelled by a model"):
         assert scope in text
+
+
+def test_what_was_not_run_or_is_not_sold_is_marked(base, replays):
+    """2 monitors ran. The dearest price is for a service with a longest list."""
+    text = crossover.markdown(crossover.collect(base, replays, base, CONFIG))
+    rows = {line.split(" | ")[0]: line for line in text.splitlines()}
+    # 20 and 4 results stand for 200 and 40, and the service returns 100.
+    assert rows["| Every hour, 200 results, cap 100"].rstrip(" |").endswith("not sold")
+    assert "not sold" not in rows["| Every hour, 40 results, cap 100"]
+    assert "| 100 *" in rows and "* extrapolated beyond the 2 monitors" in text
+
+
+def test_limits_that_were_not_divided_are_refused(base, replays, save):
+    with pytest.raises(ValueError, match="not divided"):
+        crossover.collect(base, [base], base, CONFIG)
+    with pytest.raises(ValueError, match="twice"):
+        crossover.collect(base, [replays[0], replays[0]], base, CONFIG)
 
 
 def test_only_a_run_with_push_can_be_the_base(base, replays):
@@ -102,6 +119,9 @@ def test_the_command_draws_and_prints(base, replays, tmp_path):
     assert shown.exit_code == 0, shown.output
     assert "News found" in shown.output
     assert out.stat().st_size > 10_000
+    for wrong in ("chart", "chart.txt"):
+        odd = CliRunner().invoke(app, [*args, "--labels", str(base.folder), "--out", wrong])
+        assert odd.exit_code == 2 and ".png" in odd.output
     bad = [args[0], str(replays[0].folder), args[2], "--labels", str(base.folder)]
     refused = CliRunner().invoke(app, [*bad, "--out", str(out)])
     assert refused.exit_code == 2 and "push" in refused.output

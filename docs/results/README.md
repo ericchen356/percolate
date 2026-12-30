@@ -8,7 +8,7 @@
 
 ![News found, cost at three prices of a search, crossover and saving](crossover.png)
 
-**From when push is cheaper** ([`crossover.md`](crossover.md)). The number of monitors hardly matters. For a buyer of searches at $0.50 per 1,000 or more, push is cheaper from 1 monitor on than hourly pull that reads the same pages. It saves 19% there at $0.50 and 70% at $5, however many monitors there are. For an operator of the index the crossover lies at 1 to 6,521 monitors or does not exist, and is worth about 0.1% of the cost. Pull without the gate is missing from this. For an operator it may cost about as much as push.
+**From when push is cheaper** ([`crossover.md`](crossover.md)). At the full rate, estimated from 200 monitors and 48 hours, the number of monitors hardly matters. For a buyer of searches at $0.50 per 1,000 or more, push is cheaper from 1 monitor on than hourly pull that reads the same pages, which takes about 5 times today's list and cap. From about 20 monitors on it saves 18% to 19% at $0.50 and 70% at $5 (lists that long are not sold at $5; with 86 results pull misses 1 piece and push saves 69%). On daily pull it saves about 1% at $0.50. For an operator of the index the crossover lies between 1 and 6,521 monitors (extrapolated) or does not exist, and is worth about 0.1% of the cost. Pull without the gate is missing from this. For an operator it may cost about as much as push.
 
 | Result | Gate | Push finds | Scored on | Judge cost, the same 350 monitors |
 |---|---|---|---|---|
