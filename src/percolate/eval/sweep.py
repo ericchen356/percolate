@@ -9,7 +9,7 @@ and `percolate intervals` measures it.
 import math
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from percolate import ledger
@@ -138,7 +138,8 @@ def with_timed_lookup(view: compare.View, prices: Prices) -> Prices:
 
 
 def _pages(view: compare.View) -> int:
-    return view.run.summary["paths"]["push"]["events_ingested"]
+    # Every path ingests the same pages.
+    return next(iter(view.run.summary["paths"].values()))["events_ingested"]
 
 
 def report(run: Run, config: Config, factor: float | None = None) -> str:
@@ -147,8 +148,9 @@ def report(run: Run, config: Config, factor: float | None = None) -> str:
     grid = config.eval.sweep
     view = compare.View(run)
     factor = 1 / view.sampling_fraction if factor is None else factor
+    sweep = Sweep.of(view, config.prices, factor)  # refuses a run that lacks a path
     prices = with_timed_lookup(view, config.prices)
-    sweep = Sweep.of(view, prices, factor)
+    sweep = replace(sweep, prices=prices)
     largest = sweep.monitors
     reached = {minutes: reach(view, minutes, factor) for minutes in grid.intervals_minutes}
     # Costs are only compared at equal recall, and pull cannot find what it cannot read.
@@ -215,6 +217,7 @@ def report(run: Run, config: Config, factor: float | None = None) -> str:
         "of its look-back.",
         "Both paths need the embeddings of the same pages: they are charged to both, or to push "
         "alone as for a bought search.",
+        "A 1 there can be a few monitors, because the fixed part of a lookup is not in its price.",
         "The other prices are assumptions:",
         compare.table(
             [

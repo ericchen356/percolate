@@ -143,6 +143,20 @@ def report(run: Run, config: Config) -> str:
     """Times on the pages and push-type monitors of a run, with its settings and the sizes of
     `config`, which is today's."""
     view = compare.View(run)
+    if not view.compared:
+        raise ValueError(f"{run.name} has no push-type monitors")
+    if not (view.fixture / "pages.jsonl").exists():
+        raise ValueError(f"the pages of {run.name} are gone: no slice at {view.fixture}")
+    made = [
+        name
+        for name in ("embedder", "doc_index", "monitor_index")
+        if getattr(run.config.components, name) == "fake"
+    ]
+    warning = []
+    if made:
+        warning += [f"*** FAKE COMPONENTS ({', '.join(made)}): these numbers are not results ***"]
+    if run.config.latency.stopwatch == "fixed":
+        warning += ["*** the stopwatch of this run is fixed: nothing was measured ***"]
     config = run.config.model_copy(update={"eval": config.eval})
     # Only what the two indexes need, so that no other model is loaded.
     kinds = config.components.model_copy(
@@ -166,6 +180,7 @@ def report(run: Run, config: Config) -> str:
     plain, copied = found.copies
     return "\n".join(
         [
+            *warning,
             f"{len(events):,} pages and {len(monitors):,} monitors of {run.summary['fixture']}, "
             f"copied for larger indexes | one thread | median of {sizes.rounds} rounds of "
             f"{sizes.calls} calls",

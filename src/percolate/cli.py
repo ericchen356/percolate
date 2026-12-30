@@ -562,7 +562,11 @@ def timing(
     run: Annotated[Path, typer.Argument(help="A run, for its pages, monitors and settings.")],
 ) -> None:
     """Time a search and a lookup over growing indexes. Close other programs first."""
-    typer.echo(timings.report(_load(run), load_config()))
+    try:
+        typer.echo(timings.report(_load(run), load_config()))
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
 
 
 @app.command("generate-monitors")

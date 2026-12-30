@@ -70,4 +70,19 @@ def test_the_command_prints_both_tables(config, tmp_path, monkeypatch):
     printed = CliRunner().invoke(app, ["timing", str(tmp_path / "run")])
     assert printed.exit_code == 0, printed.output
     assert "one thread" in printed.output
+    # Only an index of its own code has a time, and only a running stopwatch measures it.
+    assert (
+        "FAKE COMPONENTS (embedder)" in printed.output and "nothing was measured" in printed.output
+    )
     assert "pages in the index" in printed.output and "monitors in the index" in printed.output
+
+    (folder / "pages.jsonl").unlink()
+    gone = CliRunner().invoke(app, ["timing", str(tmp_path / "run")])
+    assert gone.exit_code == 2 and "no slice at" in gone.output
+
+
+def test_a_run_without_push_type_monitors_is_an_error_and_not_a_crash(config, tmp_path):
+    result = runner.replay([FILLER, END], [ACME.model_copy(update={"mtype": "broad"})], config)
+    rundir.save(result, config, str(tmp_path), tmp_path / "run")
+    with pytest.raises(ValueError, match="no push-type monitors"):
+        timing.report(rundir.load(tmp_path / "run"), config)

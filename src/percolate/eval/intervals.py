@@ -74,8 +74,9 @@ def measure(base: Run, run: Run, labels: Run, config: Config, *, whole_feed: boo
         cost_model.at_change_rate(source.ops(path), factor)
         for source, path in ((against, "push"), (view, PULL))
     )
-    prices, limits = config.prices, run.config.pull
-    compute = sweep.search_compute(against, prices, limits.interval_minutes, factor)
+    # The lookup and the measured search are priced like in the sweep.
+    prices, limits = sweep.with_timed_lookup(against, config.prices), run.config.pull
+    compute = sweep.search_compute(view, prices, limits.interval_minutes, factor)
     ours, theirs = _pages(base, "push"), _pages(run, PULL)
     return Row(
         name=run.name,

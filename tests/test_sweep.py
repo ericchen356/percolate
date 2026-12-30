@@ -172,3 +172,11 @@ def test_the_measured_columns_come_first(run):
     header = next(x for x in sweep_report(run, CONFIG).splitlines() if x.startswith("interval"))
     assert header.index("both embed") < header.index("push embeds") < header.index("$0.001")
     assert "$0.00006" not in header
+
+
+def test_a_run_without_push_is_refused_with_a_message(tmp_path):
+    config = fixed_config()
+    result = runner.replay([FILLER, END], [ACME], config, ["pull_gated"])
+    rundir.save(result, config, str(tmp_path), tmp_path / "run")
+    refused = CliRunner().invoke(app, ["sweep", str(tmp_path / "run")])
+    assert refused.exit_code == 2 and "has no path push" in refused.output

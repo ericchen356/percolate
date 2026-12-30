@@ -86,10 +86,10 @@ Which of the two it is stays open. The price of a search covers the whole search
 `docs/results/timing.md` has the tables. No spend.
 
 - A search grows in a straight line to 52 ms at 100,000 pages. At the full rate it costs $0.00078 per 1,000, 13 times the measured price in the table at the top. So for an operator the column for $0.001 there is nearer than the one for $0.00006.
-- **The open question of slice 1 is answered with the whole time of both.** If both paths pay for the embeddings of the pages, push needs less compute from the first monitor on at 15 minutes, 1 hour and 6 hours, and never at 1 day. If only push pays, it takes 107, 465 and 6,524 monitors, and never at 1 day. These numbers do not change with the amount of news.
-- This moves at most about 0.1% of the cost. For an operator the cost decides nothing.
+- **The open question of slice 1 is answered with the whole time of both.** If both paths pay for the embeddings of the pages, push needs less compute from 1 or 2 monitors on at 15 minutes and 1 hour, from about 10 at 6 hours, and never at 1 day. If only push pays, it takes 107, 465 and 6,524 monitors, and never at 1 day. These numbers do not change with the amount of news. From 1 hour on they compare compute and not equal work, because with today's limits pull cannot read all pages at the full rate.
+- This moves at most about 0.1% of the cost. For the same work the cost decides nothing for an operator.
 - A lookup spends most of its time on results for monitors below the similarity cut. Dropping them first would make it about three times faster at 100,000 monitors. Not built.
-- **Search services charge more than assumed.** For 40 results the lowest list price with a known rule is $5 per 1,000. Whether a longer list costs more depends on the service.
+- **Most search services charge more than assumed.** For 40 results the lowest list price with a known rule is $5 per 1,000. Serper may be near $0.50. Whether a longer list costs more depends on the service.
 
 **For slice 4:** the chart should show $5 next to $0.50 and the measured compute. The grid in `prices.search_sweep` has $2 and $7.
 
