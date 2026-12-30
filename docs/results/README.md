@@ -6,6 +6,10 @@
 
 **The price of a search decides who is cheaper** ([`timing.md`](timing.md)). For 40 results, the lowest list price with a known rule is about $5 per 1,000 searches, ten times the price assumed here (one service may be near the assumed price). At $5 hourly pull costs three times as much as push at the full rate: $63 against $20.7 with today's limits, missing 7 of 86 pieces of news, or $66 with 86 results and a higher cap, missing 1, where a longer list costs no more. An operator who runs the index pays about $0.0008 per 1,000 searches. Then both paths cost the same to within about 0.1% for the same work, and pull that reads less costs less and finds less (13% less for hourly pull that misses 1, 27% to 36% less for hourly pull that misses 7).
 
+![News found, cost at three prices of a search, crossover and saving](crossover.png)
+
+**From when push is cheaper** ([`crossover.md`](crossover.md)). The number of monitors hardly matters. For a buyer of searches at $0.50 per 1,000 or more, push is cheaper from 1 monitor on than hourly pull that reads the same pages. It saves 19% there at $0.50 and 70% at $5, however many monitors there are. For an operator of the index the crossover lies at 1 to 6,521 monitors or does not exist, and is worth about 0.1% of the cost. Pull without the gate is missing from this. For an operator it may cost about as much as push.
+
 | Result | Gate | Push finds | Scored on | Judge cost, the same 350 monitors |
 |---|---|---|---|---|
 | [`e1.md`](e1.md) | ms-marco-MiniLM, fitted on 19 dev monitors of the tiny fixture | 9 of 16 (0.56 [0.33, 0.80]) | first reference, 100 monitors | $0.76 |

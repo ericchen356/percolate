@@ -5,7 +5,6 @@ that no number leaves the repo without its dataset, scale and stand-ins.
 """
 
 import math
-import textwrap
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -15,6 +14,7 @@ from typing import Any
 from percolate import ledger
 from percolate.config import ROOT, Prices
 from percolate.eval import blind, compare, cost_model, metrics, stories
+from percolate.eval.chart import DASHES, INK, MUTED, SURFACE, clean, dollars, frame, pyplot
 from percolate.push.calibrate import Calibration
 from percolate.rundir import Run
 
@@ -389,7 +389,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
     ]
     sweep = [
         [
-            _dollars(1000 * price),
+            dollars(1000 * price),
             *(
                 f"${result.cost(path, price, factor):.3g}"
                 for factor in (1, result.scale)
@@ -405,7 +405,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "",
         caption(result),
         "",
-        *_table(["", *(name for name, _, _ in columns)], rows),
+        *compare.markdown_table(["", *(name for name, _, _ in columns)], rows),
         "",
         f"Costs are for {result.hours:.0f} hours and {len(view.compared):,} monitors. Recall and "
         f"precision use the {len(view.shared)} monitors that "
@@ -442,7 +442,7 @@ def markdown(result: Result, ablation: Result | None, chart: str) -> str:
         "others are assumptions for a web-scale search bought as a service. Exa lists $2 per 1,000 "
         "monitor runs, which includes more than retrieval.",
         "",
-        *_table(
+        *compare.markdown_table(
             [
                 "Price of 1,000 searches",
                 "Push, sampled news",
@@ -620,7 +620,7 @@ def _gate_section(result: Result, ablation: Result | None) -> list[str]:
         "the result itself: it shows the size of the problem and must not be used to choose a "
         "threshold.",
         "",
-        *_table(
+        *compare.markdown_table(
             [
                 "Wanted news kept",
                 *(f"Pages, gate: {name}" for name, _ in columns),
@@ -668,14 +668,6 @@ def caption(result: Result) -> str:
     )
 
 
-def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
-    return [
-        "| " + " | ".join(header) + " |",
-        "|" + "---|" * len(header),
-        *("| " + " | ".join(row) + " |" for row in rows),
-    ]
-
-
 def _ratio(ratio: metrics.Ratio | None) -> str:
     return "no labels" if ratio is None else compare.ratio(ratio)
 
@@ -683,51 +675,25 @@ def _ratio(ratio: metrics.Ratio | None) -> str:
 def _price(price: float | None) -> str:
     if price is None:
         return "n/a"
-    return _dollars(1000 * price) if price > 0 else "none (push is cheaper even with free searches)"
+    return dollars(1000 * price) if price > 0 else "none (push is cheaper even with free searches)"
 
 
 # --- chart -----------------------------------------------------------------------------------
 
-SURFACE, INK, MUTED, GRID = "#ffffff", "#191919", "#666666", "#e4e4e4"
 COLORS: Mapping[str, str] = {"push": "#257de0", "pull_gated": "#f47230", "pull": "#00b894"}
 
 
 def draw(result: Result, path: Path) -> None:
     """Cost against search price at two change rates, then recall and latency per path."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    plt.rcParams.update(
-        {
-            "font.family": "sans-serif",
-            "font.sans-serif": ["Segoe UI", "Helvetica Neue", "Arial", "DejaVu Sans"],
-            "font.size": 10,
-            "text.color": INK,
-            "axes.edgecolor": GRID,
-            "axes.labelcolor": MUTED,
-            "xtick.color": MUTED,
-            "ytick.color": MUTED,
-            "axes.facecolor": SURFACE,
-            "figure.facecolor": SURFACE,
-            "figure.constrained_layout.h_pad": 0.12,
-            "figure.constrained_layout.w_pad": 0.12,
-        }
-    )
+    plt = pyplot()
     figure, axes = plt.subplots(
         2, 2, figsize=(11, 8.6), height_ratios=[1.7, 1], layout="constrained"
     )
-    figure.suptitle(
+    title = (
         f"Push against scheduled pull: {len(result.view.compared):,} monitors, "
-        f"{result.hours:.0f} hours of news",
-        **{"x": 0.012, "ha": "left", "fontsize": 14, "fontweight": "semibold", "color": INK},
+        f"{result.hours:.0f} hours of news"
     )
-    # An image travels without its page, so it carries its own scope.
-    figure.supxlabel(
-        "\n".join(textwrap.wrap(caption(result).replace("`", ""), 165)),
-        **{"x": 0.012, "ha": "left", "fontsize": 8.5, "color": MUTED},
-    )
+    frame(figure, title, caption(result))
     for axis, factor, title in (
         (axes[0, 0], 1.0, f"Cost on the sampled news ({_rate(result, 1)})"),
         (
@@ -749,15 +715,6 @@ def draw(result: Result, path: Path) -> None:
 
 def _rate(result: Result, factor: float) -> str:
     return f"{result.changes / result.hours * factor:,.0f} changes/hour"
-
-
-def _clean(axis: Any, title: str, grid: str) -> None:
-    axis.set_title(title, loc="left", fontsize=11, fontweight="semibold", color=INK, pad=10)
-    axis.grid(True, axis=grid, color=GRID, linewidth=0.8)
-    axis.set_axisbelow(True)
-    axis.tick_params(length=0, which="both")
-    for side in ("top", "right", "left"):
-        axis.spines[side].set_visible(False)
 
 
 def _cost_panel(axis: Any, result: Result, factor: float, title: str) -> None:
@@ -793,9 +750,9 @@ def _cost_panel(axis: Any, result: Result, factor: float, title: str) -> None:
         **{"xytext": (7, 7), "textcoords": "offset points", "va": "bottom", "color": INK},
     )
     for price, name in ((prices.search_compute, "Measured"), (prices.search, "Assumed")):
-        axis.axvline(1000 * price, color=MUTED, linewidth=1.5, linestyle=(0, (4, 2.7)), zorder=1)
+        axis.axvline(1000 * price, color=MUTED, linewidth=1.5, linestyle=DASHES, zorder=1)
         axis.annotate(
-            f"{name} {_dollars(1000 * price)}",
+            f"{name} {dollars(1000 * price)}",
             (1000 * price, 0.03),
             xycoords=("data", "axes fraction"),
             **{"xytext": (5, 0), "textcoords": "offset points", "color": MUTED, "fontsize": 9},
@@ -803,26 +760,16 @@ def _cost_panel(axis: Any, result: Result, factor: float, title: str) -> None:
     axis.set_xscale("log")
     axis.set_yscale("log")
     for ruler in (axis.xaxis, axis.yaxis):
-        ruler.set_major_formatter(FuncFormatter(lambda value, _: _dollars(value)))
+        ruler.set_major_formatter(FuncFormatter(lambda value, _: dollars(value)))
         ruler.set_minor_formatter(NullFormatter())
     axis.margins(y=0.14)
     axis.set_xlabel("Price of 1,000 searches (log scale)")
     axis.set_ylabel(f"Cost of {result.hours:.0f} hours (log scale)")
-    _clean(axis, title, "y")
-
-
-def _dollars(value: float) -> str:
-    """Without an exponent, which `g` uses for small numbers."""
-    if value >= 1:
-        return f"${value:,.2f}".removesuffix(".00")
-    if value >= 0.1:
-        return f"${value:.2f}"
-    digits = 1 - math.floor(math.log10(value))  # two significant ones
-    return "$" + f"{value:.{digits}f}".rstrip("0")
+    clean(axis, title, "y")
 
 
 def _per_1000(price: float) -> str:
-    return f"{_dollars(1000 * price)} per 1,000 searches"
+    return f"{dollars(1000 * price)} per 1,000 searches"
 
 
 def _rows(axis: Any, names: Sequence[str]) -> None:
@@ -852,7 +799,7 @@ def _recall_panel(axis: Any, result: Result) -> None:
         )
     if result.pool is not None:
         target = result.run.config.rerank.recall_target
-        axis.axvline(target, color=MUTED, linewidth=1.5, linestyle=(0, (4, 2.7)), zorder=1)
+        axis.axvline(target, color=MUTED, linewidth=1.5, linestyle=DASHES, zorder=1)
         axis.annotate(
             f"Target {target:.0%}",
             (target, 0.03),
@@ -865,7 +812,7 @@ def _recall_panel(axis: Any, result: Result) -> None:
     shared = len(result.view.shared)
     axis.set_xlabel(f"Share alerted, {shared} monitors, with 95% interval")
     who = "any path or a looser gate" if result.pool else "any path"
-    _clean(axis, f"Recall of the {result.wanted} pieces of news that {who} found", "x")
+    clean(axis, f"Recall of the {result.wanted} pieces of news that {who} found", "x")
 
 
 def _latency_panel(axis: Any, result: Result) -> None:
@@ -891,4 +838,4 @@ def _latency_panel(axis: Any, result: Result) -> None:
     axis.set_xticks([1, 10, 60, 600, 3600], ["1 s", "10 s", "1 min", "10 min", "1 h"])
     axis.minorticks_off()
     axis.set_xlabel("Crawl to alert, p50 to p95, without queueing (log scale)")
-    _clean(axis, "Pipeline latency", "x")
+    clean(axis, "Pipeline latency", "x")

@@ -113,7 +113,7 @@ def reach(view: compare.View, minutes: float, factor: float) -> float:
         if r.type == "candidate_scored" and r.path == "push" and r.monitor_id in view.compared
     )
     # The first run, and all later ones with the one after the window (D-016).
-    most = pull.first_run_candidates + pull.later_run_candidates * _hours(view) * 60 / minutes
+    most = pull.first_run_candidates + pull.later_run_candidates * window_hours(view) * 60 / minutes
     wanted = [factor * count for count in scored.values()]
     return sum(min(count, most) for count in wanted) / sum(wanted) if wanted else 1.0
 
@@ -123,7 +123,7 @@ def search_compute(view: compare.View, prices: Prices, minutes: float, factor: f
     more news. The index is taken as full, as in a service that has run for longer than that."""
     pull = view.run.config.pull
     back = max(pull.lookback_periods * minutes / 60, pull.min_lookback_hours)
-    return prices.search_compute_per_page * _pages(view) * factor * back / _hours(view)
+    return prices.search_compute_per_page * _pages(view) * factor * back / window_hours(view)
 
 
 def with_timed_lookup(view: compare.View, prices: Prices) -> Prices:
@@ -192,7 +192,7 @@ def report(run: Run, config: Config, factor: float | None = None) -> str:
         ]
         for m in grid.intervals_minutes
     ]
-    hours = f"{_hours(view):.0f} hours"
+    hours = f"{window_hours(view):.0f} hours"
     compute = " to ".join(dict.fromkeys(_per_1000(f(measured.values())) for f in (min, max)))
     fakes = [name for name, kind in run.summary["components"].items() if kind == "fake"]
     lines = []
@@ -244,7 +244,7 @@ def _gate_and_judge(sweep: Sweep) -> set[str]:
     return ops - {ledger.SEARCH, ledger.ANN_COMPARISON}
 
 
-def _hours(view: compare.View) -> float:
+def window_hours(view: compare.View) -> float:
     start, end = (datetime.fromisoformat(at) for at in view.run.summary["window"])
     return (end - start) / timedelta(hours=1)
 

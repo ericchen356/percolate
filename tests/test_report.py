@@ -12,7 +12,7 @@ from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 from percolate import ledger, rundir, runner
 from percolate.cli import app
 from percolate.config import ROOT, load_config
-from percolate.eval import blind, metrics, report
+from percolate.eval import blind, chart, metrics, report
 from percolate.judge.cache import Call
 from percolate.push import calibrate
 from percolate.types import ModelUsage
@@ -305,7 +305,7 @@ def test_the_report_command_uses_the_prices_of_today(run, tmp_path):
 
 
 def test_prices_are_not_rounded_to_whole_dollars():
-    assert [report._dollars(x) for x in (1.5, 2, 1000, 0.5, 0.00006)] == [
+    assert [chart.dollars(x) for x in (1.5, 2, 1000, 0.5, 0.00006)] == [
         *("$1.50", "$2", "$1,000", "$0.50", "$0.00006")
     ]
 

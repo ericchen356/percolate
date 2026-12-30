@@ -41,6 +41,7 @@ class Row:
     push_usd: float
     pull_usd: float
     pull_compute_usd: float  # with a search at its measured compute
+    pull_listed_usd: float  # and at the lowest list price found
     even_at: float | None  # price of a search at which both cost the same (D-032)
 
 
@@ -77,6 +78,10 @@ def measure(base: Run, run: Run, labels: Run, config: Config, *, whole_feed: boo
     # The lookup and the measured search are priced like in the sweep.
     prices, limits = sweep.with_timed_lookup(against, config.prices), run.config.pull
     compute = sweep.search_compute(view, prices, limits.interval_minutes, factor)
+
+    def at_price(search: float) -> float:
+        return cost_model.total_cost(pull_ops, prices.model_copy(update={"search": search}))
+
     ours, theirs = _pages(base, "push"), _pages(run, PULL)
     return Row(
         name=run.name,
@@ -104,10 +109,9 @@ def measure(base: Run, run: Run, labels: Run, config: Config, *, whole_feed: boo
         unlabelled=pull.unlabelled,
         delay_s=metrics.percentiles(view.latencies(PULL, monitors)),
         push_usd=cost_model.total_cost(push_ops, prices),
-        pull_usd=cost_model.total_cost(pull_ops, prices),
-        pull_compute_usd=cost_model.total_cost(
-            pull_ops, prices.model_copy(update={"search": compute})
-        ),
+        pull_usd=at_price(prices.search),
+        pull_compute_usd=at_price(compute),
+        pull_listed_usd=at_price(prices.search_listed),
         even_at=cost_model.break_even_search_price(push_ops, pull_ops, prices),
     )
 
@@ -204,17 +208,18 @@ def report(
     if fakes:
         lines += [f"*** FAKE COMPONENTS ({', '.join(fakes)}): these numbers are not results ***"]
     view = compare.View(base)
+    listed = f"pull at ${1000 * config.prices.search_listed:g}"
     lines += [
         f"gated pull against push of {base.name} | {base.summary['fixture']} | "
         f"{len(view.compared)} push-type monitors",
         f"cost of the whole window at ${1000 * config.prices.search:g} per 1,000 searches "
-        "(assumed), and of pull at the measured compute of a search",
+        "(assumed), and of pull at the measured compute of a search and at a list price",
         "",
         compare.table(
             [
                 *("run", "interval", "results, cap", "rate", "scored", "passed", "alerted"),
                 *("news", "last run", "against push", "alerts", "no label", "delay p50 / p95"),
-                *("push", "pull", "pull, compute", "even at"),
+                *("push", "pull", "pull, compute", listed, "even at"),
             ],
             [_cells(row) for row in rows],
         ),
@@ -237,10 +242,14 @@ def _cells(row: Row) -> list[str]:
         str(row.alerts),
         str(row.unlabelled),
         compare.durations(row.delay_s),
-        *(f"${usd:.3g}" for usd in (row.push_usd, row.pull_usd, row.pull_compute_usd)),
+        *(f"${usd:.3g}" for usd in _costs(row)),
         "n/a"
         if row.even_at is None
         else f"${1000 * row.even_at:.2g}"
         if row.even_at > 1e-6
         else "under $0.001",
     ]
+
+
+def _costs(row: Row) -> tuple[float, ...]:
+    return row.push_usd, row.pull_usd, row.pull_compute_usd, row.pull_listed_usd

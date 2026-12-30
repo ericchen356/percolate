@@ -270,7 +270,7 @@ Every stage has a real implementation. The fakes serve the tests.
 - Ledger events: none
 - Tests: `test_sweep.py`
 - Traps: It works at the full change rate unless told otherwise (D-030). It scales the searches with the interval and leaves the gate and the judge as they were. Cells marked `!` are those where the searches cannot return enough pages for that, so do not quote them. The mark is a best case: a cell without it still needs a replay to show equal recall (`percolate intervals`). `Monitor.schedule` is ignored. A new operation that is done once per page belongs in `SHARED`, or it grows with the monitors. The crossover at a low search price depends on whether pull pays to embed its index, so show both columns. Charging it makes no sense at the price of a bought search. The measured compute of a search and of a lookup come from `percolate timing`, and the search grows with the look-back and the change rate. `prices.search_compute` is for the small index of a slice. Only `report` uses it, also in the panel of its chart for the whole feed, where it is 13 times too low ($0.03 of $113).
-- Status: real, without a chart
+- Status: real
 
 ## src/percolate/eval/timing.py
 - Role: times a search of pull and a lookup of push over growing indexes, made of copies of a slice (E2)
@@ -288,6 +288,15 @@ Every stage has a real implementation. The fakes serve the tests.
 - Ledger events: none
 - Tests: `test_intervals.py`
 - Traps: Only runs named with `--whole-feed` are priced at the full change rate. Nothing checks that their limits were divided by the right number. The limits in the overlay fit a slice of 9.3%, so another slice needs others. Pull that reads less costs less: never quote its cost without the news it finds. `scripts/check_full_rate.py` tests that dividing the news and the limits leaves pull the same share.
+- Status: real
+
+## src/percolate/eval/crossover.py, chart.py
+- Role: the E2 chart: news found next to the cost at three prices of a search, the crossover and the saving. `chart.py` holds the colours and the frame that it shares with the E1 chart.
+- Run alone: `percolate crossover <base run> <whole-feed replay>... --labels <blind-labelled run> --out <png>`, also prints the numbers as tables
+- Config keys: `prices.search`, `prices.search_listed`, `prices.search_compute_per_page`, `eval.sweep`
+- Ledger events: none
+- Tests: `test_crossover.py`
+- Traps: Every replay is priced at the full change rate, so its limits have to be divided like the news (`configs/pull_full_rate.yaml`). The names of the rows multiply them back. The lower panels assume that pull reads what push reads, the upper ones do not. The caption says that the listed service returns at most 100 results: check it when `prices.search_listed` changes.
 - Status: real
 
 ## configs/slice.yaml, scripts/make_news_slice.py

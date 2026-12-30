@@ -19,6 +19,7 @@ from percolate import invariants as run_invariants
 from percolate.config import DEFAULT_CONFIG, FAKES, ROOT, load_config
 from percolate.eval import blind
 from percolate.eval import compare as comparing
+from percolate.eval import crossover as crossing
 from percolate.eval import fit as fitting
 from percolate.eval import intervals as spacing
 from percolate.eval import judge_check as checking
@@ -555,6 +556,28 @@ def intervals(
     except ValueError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(2) from None
+
+
+@app.command()
+def crossover(
+    base: Annotated[Path, typer.Argument(help="A run of push and gated pull.")],
+    runs: Annotated[
+        list[Path], typer.Argument(help="Replays of gated pull with limits divided like the news.")
+    ],
+    labels: Annotated[Path, typer.Option(help="The run whose blind labels name the news.")],
+    out: Annotated[Path, typer.Option(help="Where the chart goes.")],
+) -> None:
+    """Draw what push and each way of pulling find and cost, and print the numbers."""
+    try:
+        result = crossing.collect(
+            _load(base), [_load(r) for r in runs], _load(labels), load_config()
+        )
+        typer.echo(crossing.markdown(result))
+        crossing.draw(result, out)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from None
+    typer.echo(f"-> {out}")
 
 
 @app.command()

@@ -1,6 +1,6 @@
 # Plan: the crossover sweep (E2)
 
-Status: **approved by Eric on 2026-12-29.** Slices 1, 2 and 3 are done.
+Status: **approved by Eric on 2026-12-29.** All four slices are done.
 
 ## Goal
 
@@ -92,6 +92,14 @@ Which of the two it is stays open. The price of a search covers the whole search
 - **Most search services charge more than assumed.** For 40 results the lowest list price with a known rule is about $5 per 1,000. Serper may be near $0.50. Whether a longer list costs more depends on the service.
 
 **For slice 4:** the chart should show $5 next to $0.50 and the measured compute. The grid in `prices.search_sweep` has $2 and $7.
+
+## Slice 4: what it shows
+
+`docs/results/crossover.md` has the chart, drawn by `percolate crossover`. No spend.
+
+- The price of a search decides and the number of monitors hardly matters, because both paths pay the judge, and pull its searches, for each monitor. On hourly pull that reads the same pages push saves 19% at $0.50 and 70% at $5, from a few monitors on, and nothing at the measured compute.
+- The chart uses the 200 reference monitors for all panels, so the news and the costs belong together. The run with 1,000 monitors gives the same crossovers (6,524 instead of 6,521 at 6 hours).
+- **Rule 1 is not met in full.** Ungated pull has no line, because it never ran on these monitors. By its counts on the first reference, its judge cost at the full rate stays near $21 for 200 monitors, since its cap is full in every run already. That is about the cost of push, so for an operator it is a rival that this plan has not measured. A replay with divided limits costs about $2.50, more than is left.
 
 ## Risks
 

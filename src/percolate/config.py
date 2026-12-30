@@ -179,6 +179,7 @@ class Prices(Section):
     search_compute: PositiveFloat
     search_compute_per_page: PositiveFloat
     lookup_compute_per_monitor: PositiveFloat
+    search_listed: PositiveFloat
     search_sweep: tuple[PositiveFloat, ...]
     pull_run_all_in: PositiveFloat
     embed_passage: PositiveFloat
