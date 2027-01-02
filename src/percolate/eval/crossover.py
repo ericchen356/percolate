@@ -101,7 +101,7 @@ def caption(result: Result) -> str:
             "Rows with 'no gate' send the best results of each search straight to the judge. The "
             "lower panels are about gated pull only."
             if any(not row.gated for row in result.rows)
-            else "Pull without the gate did not run on these monitors, so that rival is missing.",
+            else "No replay of pull without the gate is shown, so that rival is missing.",
             f"Today a search returns {pull.later_run_candidates} results and "
             f"{pull.max_judged_per_run} pages per run go to the judge.",
             "Every length of list has the same price here. The service with the list "
