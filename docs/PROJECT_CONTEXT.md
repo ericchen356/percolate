@@ -546,7 +546,7 @@ Pull must get every advantage, or the results are not credible:
 - Exa-like run logic: look back **max(2 schedule periods, 2 days)**, take **10 candidates on the first run and 40 later**, drop already-seen pages, at most 10 to the judge.
 - The **same judge**, the same story dedup and the same sent-state.
 - **The only differences between the paths:** the trigger (timer or change) and the candidate step (search or reversed index).
-- **Two variants (D-013):** `pull` as described above, and `pull_gated`, which adds push's similarity cut, cross-encoder and tau before the judge. The headline cost and crossover use `pull_gated`. Both search with the monitor's example headlines, and the cap of 10 applies after the gate (D-018). On large slices ungated `pull` runs for a sample of monitors, as a recall reference only (D-029). Since D-034, push with a looser gate is the reference there.
+- **Two variants (D-013):** `pull` as described above, and `pull_gated`, which adds push's similarity cut, cross-encoder and tau before the judge. The headline cost and crossover use `pull_gated`. Both search with the monitor's example headlines, and the cap of 10 applies after the gate (D-018). On large slices ungated `pull` runs for a sample of monitors, as a recall reference only (D-029). Since D-034, push with a looser gate is the reference there. The cost of ungated `pull` is quoted only from a replay on all monitors of a comparison (D-037).
 - **What is charged (D-025):** all work on a change inside the window, also when it happens in a later run. Only searches after the window are free.
 
 ---

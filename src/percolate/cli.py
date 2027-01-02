@@ -539,16 +539,14 @@ def sweep(
 
 @app.command()
 def intervals(
-    runs: Annotated[
-        list[Path], typer.Argument(help="A run with push, then replays of gated pull.")
-    ],
+    runs: Annotated[list[Path], typer.Argument(help="A run with push, then replays of pull.")],
     labels: Annotated[Path, typer.Option(help="The run whose blind labels name the news.")],
     whole_feed: Annotated[
         list[Path] | None,
         typer.Option(help="A replay with limits divided like the news. Can be repeated."),
     ] = None,
 ) -> None:
-    """Show what gated pull reads, finds and costs at other intervals, against push."""
+    """Show what pull reads, finds and costs at other intervals, against push."""
     base, *others = [_load(run) for run in runs]
     whole = [_load(run) for run in whole_feed or ()]
     try:
@@ -562,7 +560,7 @@ def intervals(
 def crossover(
     base: Annotated[Path, typer.Argument(help="A run of push and gated pull.")],
     runs: Annotated[
-        list[Path], typer.Argument(help="Replays of gated pull with limits divided like the news.")
+        list[Path], typer.Argument(help="Replays of pull with limits divided like the news.")
     ],
     labels: Annotated[Path, typer.Option(help="The run whose blind labels name the news.")],
     out: Annotated[Path, typer.Option(help="Where the chart goes.")],

@@ -62,12 +62,13 @@ class Result:
 
 
 def collect(base: Run, runs: Sequence[Run], labels: Run, config: Config) -> Result:
-    """`runs` stand for the whole feed, so their limits have to be divided to fit."""
-    if not runs:
-        raise ValueError("the chart needs at least one replay of gated pull")
+    """`runs` stand for the whole feed, so their limits have to be divided to fit. Those without
+    the gate come last, as a group of their own (D-013)."""
     if len({run.folder for run in runs}) < len(runs):
         raise ValueError("a replay was given twice")
     rows = [intervals.measure(base, run, labels, config, whole_feed=True) for run in runs]
+    if not any(row.gated for row in rows):
+        raise ValueError("the chart needs at least one replay of gated pull")
     view = compare.View(base)
     factor = 1 / view.sampling_fraction
     today = config.pull
@@ -77,7 +78,7 @@ def collect(base: Run, runs: Sequence[Run], labels: Run, config: Config) -> Resu
     prices = sweep.with_timed_lookup(view, config.prices)
     return Result(
         base=base,
-        rows=tuple(sorted(rows, key=lambda row: (row.minutes, -row.limits[1]))),
+        rows=tuple(sorted(rows, key=lambda row: (not row.gated, row.minutes, -row.limits[1]))),
         view=view,
         sweep=sweep.Sweep.of(view, prices, factor),
         factor=factor,
@@ -95,9 +96,12 @@ def caption(result: Result) -> str:
             f"Run `{result.base.name}` on `{summary['fixture']}`, "
             f"{result.monitors:,} push-type monitors, priced at {result.factor:.3g} "
             "times its change rate, which is the whole feed.",
-            "Pull has the gate, judge and stories of push. Each way of pulling was replayed with "
-            "its limits divided like the news. Pull without the gate did not run on these "
-            "monitors, so that rival is missing.",
+            "Pull has the judge and stories of push and, unless marked 'no gate', its gate. Each "
+            "way of pulling was replayed with its limits divided like the news.",
+            "Rows with 'no gate' send the best results of each search straight to the judge. The "
+            "lower panels are about gated pull only."
+            if any(not row.gated for row in result.rows)
+            else "Pull without the gate did not run on these monitors, so that rival is missing.",
             f"Today a search returns {pull.later_run_candidates} results and "
             f"{pull.max_judged_per_run} pages per run go to the judge.",
             "Every length of list has the same price here. The service with the list "
@@ -207,7 +211,8 @@ def _news_panel(axis: Any, result: Result) -> None:
     push = result.rows[0]
     axis.barh(0, push.push_found, height=0.5, color=PUSH)
     axis.annotate(str(push.push_found), (push.push_found, 0), **_beside(6))
-    for at, row in enumerate(result.rows, start=1):
+    places = _places(result)
+    for at, row in zip(places, result.rows, strict=True):
         early = row.found - row.found_last
         axis.barh(at, early, height=0.5, color=FOUND)
         axis.barh(
@@ -217,11 +222,11 @@ def _news_panel(axis: Any, result: Result) -> None:
         )
         axis.annotate(str(row.found), (row.found, at), **_beside(6))
     axis.set_yticks(
-        range(len(result.rows) + 1),
+        [0, *places],
         ["Push", *(_name(result, row) for row in result.rows)],
         color=INK,
     )
-    axis.set_ylim(len(result.rows) + 0.6, -0.6)
+    axis.set_ylim(places[-1] + 0.6, -0.6)
     axis.set_xlim(0, push.wanted * 1.08)
     axis.set_xlabel("Light: only in the last run, which has no cap")
     clean(axis, f"News found, of {push.wanted} pieces", "x")
@@ -235,7 +240,7 @@ def _cost_panel(axis: Any, result: Result, hours: str) -> None:
     axis.plot(push, 0, **_dot(PUSH))
     axis.annotate(_cost(push), (push, 0), **_beside(9))
     names = ("own index", "assumed", "lowest list price with a known rule")
-    for at, row in enumerate(result.rows, start=1):
+    for at, row in zip(_places(result), result.rows, strict=True):
         costs = _costs(row)
         axis.plot([min(costs), max(costs)], [at, at], color=FOUND_LATE, linewidth=2, zorder=1)
         for usd, color in zip(costs, PRICES, strict=True):
@@ -253,8 +258,18 @@ def _cost_panel(axis: Any, result: Result, hours: str) -> None:
     axis.set_xlabel(f"Cost of {hours} (log scale). Dashed: push")
     axis.tick_params(labelleft=False)
     clean(axis, "Cost, by the price of 1,000 searches", "x")
+    # Above the rows without the gate: beside the cheapest rows of the others there is room.
+    places = _places(result)
+    open_rows = [at for at, row in zip(places, result.rows, strict=True) if not row.gated]
+    bottom = (places[-1] + 1 - open_rows[0]) / (places[-1] + 1.2) if open_rows else 0
     axis.legend(
-        **{"loc": "lower right", "frameon": True, "framealpha": 1, "edgecolor": SURFACE},
+        **{
+            "loc": "lower right",
+            "bbox_to_anchor": (1, bottom),
+            "frameon": True,
+            "framealpha": 1,
+            "edgecolor": SURFACE,
+        },
         **{"fontsize": 9, "labelcolor": INK, "handletextpad": 0.2},
     )
 
@@ -356,10 +371,16 @@ def _beside(points: float) -> dict[str, Any]:
     return {**place, "color": INK, "fontsize": 9, "bbox": ground, "zorder": 2}
 
 
+def _places(result: Result) -> list[float]:
+    """Of the rows, below push at 0. A gap sets off those without the gate."""
+    return [at + (0 if row.gated else 0.5) for at, row in enumerate(result.rows, start=1)]
+
+
 def _name(result: Result, row: intervals.Row) -> str:
     """With the limits that the run stands for, and not the divided ones."""
     _, results, cap = (round(limit * result.factor) for limit in row.limits)
-    return f"{_every(row.minutes).capitalize()}, {results} results, cap {cap}"
+    gate = "" if row.gated else ", no gate"
+    return f"{_every(row.minutes).capitalize()}, {results} results, cap {cap}{gate}"
 
 
 def _costs(row: intervals.Row) -> tuple[float, float, float]:

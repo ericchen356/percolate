@@ -14,7 +14,7 @@ All costs here are for 200 monitors and 48 hours, estimated for the whole feed (
 
 - **A buyer of searches who wants the same news saves money with push.** At $0.50, a buyer who can miss 7 of 86 pieces pays less for pull.
 - **An operator of the index saves nothing.** There the case for push is its delay: seconds at the median in E1, against about half an interval for pull.
-- **One rival is missing: pull without the gate.** For an operator, hourly pull without the gate may cost about as much as push, and less at longer intervals. See the limits below.
+- **Pull without the gate does not change this.** With today's limits, every hour, it costs more than push at every price ($27.5 against $20.7 on an own index) and finds 75 pieces against 86. At the same interval it also costs more than pull with the gate. See below.
 
 ## News found next to the cost
 
@@ -34,6 +34,27 @@ All costs here are for 200 monitors and 48 hours, estimated for the whole feed (
 - The last run of a monitor has no cap of judged pages. A service that never stops has no such run, so most of the news in that column would come later. This favours pull, most of all at 6 hours and 1 day.
 - At 1 day pull likely loses less than shown, because dividing the limits thins the news too. In the check of `intervals.md` it kept 77% of the news with all pages and 70% with a third of them.
 - The replays and their limits are in [`intervals.md`](intervals.md), the prices in [`timing.md`](timing.md).
+
+## Pull without the gate
+
+The simplest pull sends the best results of each search straight to the judge. It is not the headline (D-013), because the same gate can sit behind a search. The same replays at today's limits, without the gate:
+
+| Pull | News found | of these, only in the last run | Own index ($0.00078) | $0.50 | $5 |
+|---|---|---|---|---|---|
+| Every hour, no gate | 75 | 2 | $27.5 | $32.3 | $75.4 |
+| Every 6 h, no gate | 51 | 8 | $7.57 | $8.37 | $15.5 |
+| Every day, no gate | 44 | 26 | $4.39 | $4.59 | $6.39 |
+
+- **Every hour it costs 33% more than push on an own index and 56% more at $0.50, and finds 11 pieces fewer** (recall -0.12 [-0.22, 0.00] against push). It fills its cap in nearly every run, mostly with pages that the gate would have turned down. So the rest of the feed pushes some of the wanted pages out.
+- It finds 3 pieces that push misses. Push finds 14 that it misses.
+- **At each of these intervals it costs more than pull with the gate**: 82%, 6% and 27% more on an own index. In total it also finds less, but part of that is the last run, which has no cap. Before the last run both find 73 pieces every hour, for $25.8 without the gate and $13.6 with it. Every 6 hours pull without the gate finds more by then, 43 against 37, for $5.34 against $3.63, because it ranks the pages again in every run, where pull with the gate first works off those that waited for the cap. Every day it is 18 against 20, for $1.41 against $1.11.
+- Every 6 hours or every day it costs less than push, like pull with the gate, and misses 35 or 42 of its 86 pieces. Somewhere between 1 and 6 hours it becomes the cheaper one.
+- **Every 6 hours or every day it likely loses less than shown,** because dividing the limits thins the news too, and at 6 hours that hurts only pull without the gate. In the check of `intervals.md`, repeated without the gate (`scripts/check_full_rate.py ... ungated`), all pages and a third of them give the same share of the news every hour (89% and 90%), but 79% and 71% every 6 hours, and 67% and 59% every day. With the gate the two shares are the same at 6 hours (90%). So do not read the 51 against 67 as the effect of the gate alone.
+- Rounding works against its cost and for its news. Its cap of 1 page per run stands for 10.7 and not for 10, so its cost is up to 7% too high, and it reads up to 7% more pages than it would. Every hour it would still cost about 24% more than push on an own index.
+- Every 15 minutes and a higher cap were not replayed without the gate. They would likely find more and cost more, and every hour it is already dearer than push. Longer lists would change little before the last run, because the cap is full.
+- **It found no news outside the pool.** All runs of this page were labelled together again. Four of their alerts had no label before. The number of wanted pieces stays at 92, and no earlier label changed. That supports the pool, which was made with the gate's own models, but only as far as a cap this small reaches.
+
+An earlier version of this page estimated $21 for hourly pull without the gate on an own index, from its counts on another reference. That was too low.
 
 ## The crossover, and what it is worth
 
@@ -66,10 +87,6 @@ Share of the cost that push saves on such pull, for 200 monitors:
 
 ## What limits this result
 
-- **Ungated pull is not in the chart, and this may favour push.** The plan asked for a line of its own. It never ran on these monitors, so what it finds there is not known.
-  - On the first reference, at the rate of the slice, it found 16 of 16 pieces of news, and today's gate 15.
-  - What follows is an estimate and not a result, because D-029 quotes no cost from a sample. There it judged 517 pages per monitor, for $10.5 per 100 monitors. Nearly every run filled its cap of 10, so a fuller feed hardly raises this. For 200 monitors at the full rate, hourly ungated pull with today's cap would then cost about $21 on an own index, $26 at $0.50 and $69 at $5. The last run without a cap is 7% of it.
-  - What it finds among 10.7 times the news with the same cap is open. A replay with divided limits would cost about $2.50, plus labels for alerts outside the pool.
 - The costs are the mean of 200 monitors, of which a few busy ones hold much. On the 1,000 monitors (with the stand-in for stories) a monitor costs 10% more, and the saving on hourly pull at $0.50 is 17.4% instead of 18.8%.
 - $5 is the lowest list price whose rule was found, for 40 results. One service may be near $0.50. Large customers may pay less, and other services charge more, also for longer lists.
 - Everything that limits [`intervals.md`](intervals.md) and [`timing.md`](timing.md) limits this: divided limits stand in for the whole feed, the labels were written by a model, recall is an upper estimate, and the prices of embedding, lookup and cross-encoder are assumptions.
@@ -77,6 +94,7 @@ Share of the cost that push saves on such pull, for 200 monitors:
 ```
 percolate crossover runs/ref2_stories runs/x2_15_full runs/x2_30_full \
   runs/x2_60_full20_cap5 runs/x2_60_full8_cap2 runs/x2_60_full runs/x2_360_full \
-  runs/x2_1440_full --labels runs/pool_ref2 --out docs/results/crossover.png
+  runs/x2_1440_full runs/x3_60_ungated runs/x3_360_ungated runs/x3_1440_ungated \
+  --labels runs/pool_ref2_all --out docs/results/crossover.png
 ```
-draws the chart and prints the numbers in about 40 seconds. No API call.
+draws the chart and prints the numbers in one to four minutes. No API call. The replays without the gate (`percolate replay --path pull` with `configs/pull_full_rate.yaml`) and their labels cost $1.26.

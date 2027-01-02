@@ -8,6 +8,9 @@ embeddings and scores (a GPU environment) and makes no API call. One line per pa
 parts can run at the same time (part "all", 0, 1 or 2):
 
     python scripts/check_full_rate.py runs/ref2_stories runs/pool_ref2 360 all runs/cuda.yaml
+
+Add `ungated` after the part for pull without the gate (D-037). Its news is then counted against all
+that was labelled, because it can read pages that push turns down.
 """
 
 import random
@@ -20,6 +23,7 @@ from percolate.eval import compare, metrics, stories
 from percolate.rundir import Run
 from percolate.runner import RunResult
 from percolate.stream.replay import load_monitors, load_pages
+from percolate.types import PathName
 
 PARTS = 3
 SMALL = {  # of a third of the pages, near configs/pull_full_rate.yaml
@@ -31,7 +35,15 @@ SMALL = {  # of a third of the pages, near configs/pull_full_rate.yaml
 
 
 def pairs(run: Run | RunResult, path: str) -> tuple[set, set]:
-    """The (monitor, page) pairs that were scored, and those that passed the gate."""
+    """The (monitor, page) pairs that were scored, and those that passed the gate. Without a gate
+    both are the pages that went to the judge."""
+    if path == "pull":
+        read = {
+            (r.monitor_id, r.event_id)
+            for r in run.records
+            if r.type == "judged" or (r.type == "judge_skipped" and r.reason == "near_copy")
+        }
+        return read, read
     found = [r for r in run.records if r.type == "candidate_scored" and r.path == path]
     return (
         {(r.monitor_id, r.event_id) for r in found},
@@ -39,7 +51,9 @@ def pairs(run: Run | RunResult, path: str) -> tuple[set, set]:
     )
 
 
-def main(base: Path, labels: Path, minutes: float, part: str, overlays: list[Path]) -> None:
+def main(
+    base: Path, labels: Path, minutes: float, part: str, path: PathName, overlays: list[Path]
+) -> None:
     push = rundir.load(base)
     folder = ROOT / push.summary["fixture"]
     pages = load_pages(folder / "pages.jsonl")
@@ -54,21 +68,22 @@ def main(base: Path, labels: Path, minutes: float, part: str, overlays: list[Pat
     config = load_config(
         overlay=overlays, overrides={"pull": pull, "components": {"judge": "fake"}}
     )
-    result = runner.replay(pages, load_monitors(folder / "monitors.jsonl"), config, ["pull_gated"])
+    result = runner.replay(pages, load_monitors(folder / "monitors.jsonl"), config, [path])
 
     seen = {r.event_id for r in result.records if r.type == "event_ingested"}
-    scored, passed = pairs(result, "pull_gated")
+    scored, passed = pairs(result, path)
     all_scored, all_passed = ({k for k in x if k[1] in seen} for x in pairs(push, "push"))
     _, news = stories.read_labels(rundir.load(labels))
+    wanted_from = all_passed if path == "pull_gated" else {k for k in news if k[1] in seen}
     ours, theirs = (
-        {(m, news[m, e]) for m, e in side if news.get((m, e))} for side in (passed, all_passed)
+        {(m, news[m, e]) for m, e in side if news.get((m, e))} for side in (passed, wanted_from)
     )
     seen_at = {r.event_id: r.at for r in result.records if r.type == "event_ingested"}
     waits = [
         (r.at - seen_at[r.event_id]).total_seconds() for r in result.records if r.type == "judged"
     ]
     print(
-        f"{minutes:g} min, part {part}: {len(pages)} pages, "
+        f"{path}, {minutes:g} min, part {part}: {len(pages)} pages, "
         f"scored {len(scored & all_scored) / len(all_scored):.1%} of {len(all_scored)}, "
         f"passed {len(passed & all_passed) / len(all_passed):.1%} of {len(all_passed)}, "
         f"news {len(ours)} of {len(theirs)}, "
@@ -78,4 +93,7 @@ def main(base: Path, labels: Path, minutes: float, part: str, overlays: list[Pat
 
 if __name__ == "__main__":
     base, labels, minutes, part, *overlays = sys.argv[1:]
-    main(Path(base), Path(labels), float(minutes), part, [Path(x) for x in overlays])
+    path: PathName = "pull_gated"
+    if overlays[:1] == ["ungated"]:
+        path, overlays = "pull", overlays[1:]
+    main(Path(base), Path(labels), float(minutes), part, path, [Path(x) for x in overlays])

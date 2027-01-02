@@ -1,6 +1,6 @@
 # Plan: the crossover sweep (E2)
 
-Status: **approved by Eric on 2026-12-29.** All four slices are built. One rule is open: ungated pull has no line in the chart (see slice 4).
+Status: **approved by Eric on 2026-12-29.** All four slices are built, and ungated pull was added to the chart on 2027-01-02, with $5 more approved by Eric for it.
 
 ## Goal
 
@@ -99,7 +99,7 @@ Which of the two it is stays open. The price of a search covers the whole search
 
 - The price of a search decides and the number of monitors hardly matters, because both paths pay the judge, and pull its searches, for each monitor. On hourly pull that reads the same pages push saves 19% at $0.50 and 70% at $5, for 200 monitors, and nothing at the measured compute. On daily pull that reads the same pages it saves 1% at $0.50, so the crossover at 16 monitors there is worth little. With today's limits daily pull costs 82% less than push at $0.50 and misses 36 of its 86 pieces of news.
 - The chart uses the 200 reference monitors for all panels, so the news and the costs belong together. The run with 1,000 monitors gives the same crossovers (6,524 instead of 6,521 at 6 hours).
-- **Rule 1 is not met in full.** Ungated pull has no line, because it never ran on these monitors. By its counts on the first reference, its judge cost at the full rate stays near $21 for 200 monitors, since nearly every run fills its cap already. This is an estimate, because D-029 quotes no cost from a sample. That is about the cost of push, so for an operator it is a rival that this plan has not measured. A replay with divided limits costs about $2.50 and labels for its new alerts, more than is left.
+- **Rule 1 is met since 2027-01-02.** Ungated pull was replayed on the 200 reference monitors every hour, 6 hours and day, with divided limits. Every hour it costs $27.5 on an own index against $20.7 for push, and finds 75 pieces of news against 86. At each interval it costs more than gated pull. The estimate made before ($21) was too low. Every 15 minutes was not replayed without the gate, and the crossover panels are about gated pull only. Replays and labels cost $1.26.
 
 ## Risks
 

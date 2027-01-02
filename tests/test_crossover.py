@@ -98,6 +98,18 @@ def test_what_was_not_run_or_is_not_sold_is_marked(base, replays):
     assert "| 100 *" in rows and "* extrapolated beyond the 2 monitors" in text
 
 
+def test_pull_without_the_gate_comes_last_and_is_named(base, replays, save):
+    often = save("open", ["pull"], interval_minutes=30, later_run_candidates=4)
+    result = crossover.collect(base, [often, *replays], base, CONFIG)
+    assert [row.name for row in result.rows] == ["long", "short", "rare", "open"]
+    text = crossover.markdown(result)
+    assert "| Every 30 min, 40 results, cap 100, no gate |" in text
+    assert "rival is missing" not in text
+    assert "rival is missing" in crossover.markdown(crossover.collect(base, replays, base, CONFIG))
+    with pytest.raises(ValueError, match="gated pull"):
+        crossover.collect(base, [often], base, CONFIG)
+
+
 def test_limits_that_were_not_divided_are_refused(base, replays, save):
     with pytest.raises(ValueError, match="not divided"):
         crossover.collect(base, [base], base, CONFIG)

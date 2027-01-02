@@ -4,10 +4,10 @@ import pytest
 from typer.testing import CliRunner
 from worlds import ACME, END, FILLER, FUNDING, QUAKE, fixed_config, page
 
-from percolate import rundir, runner
+from percolate import ledger, rundir, runner
 from percolate.cli import app
 from percolate.config import load_config
-from percolate.eval import blind, compare, intervals
+from percolate.eval import blind, compare, cost_model, intervals
 from percolate.eval.sweep import search_compute
 
 CONFIG = load_config()
@@ -111,6 +111,71 @@ def test_runs_with_another_gate_or_other_news_are_refused(base, save):
     ]
     with pytest.raises(ValueError, match="calibration"):
         measure(base, rundir.Run(**{**vars(other), "records": records}))
+
+
+def test_pull_without_the_gate_is_a_row_of_its_own(base, save):
+    run = save("open", ["pull"])
+    row = measure(base, run)
+    assert not row.gated and measure(base, base).gated
+    # It sends every page of the window to the judge, and no gate is paid for.
+    assert row.found == 4 and (row.passed, row.alerted) == (1, 1)
+    ops = run.summary["paths"]["pull"]["ops"]
+    assert "ce_pair" not in ops and ops["judge_call"] > 0
+    assert row.pull_usd == pytest.approx(cost_model.total_cost(ops, CONFIG.prices))
+    both = save("both", ["pull", "pull_gated"])
+    assert measure(base, both).gated, "the headline is gated pull (D-013)"
+
+
+def test_pull_without_the_gate_reads_what_the_judge_got(base, save):
+    limits = {"first_run_candidates": 1, "later_run_candidates": 1, "interval_minutes": 1440}
+    run = save("few", ["pull"], **limits)
+    judged = {
+        (r.monitor_id, r.event_id)
+        for r in run.records
+        if r.type == "judged" or (r.type == "judge_skipped" and r.reason == "near_copy")
+    }
+    passed = {
+        (r.monitor_id, r.event_id)
+        for r in base.records
+        if r.type == "candidate_scored" and r.path == "push" and r.passed
+    }
+    row = measure(base, run)
+    assert row.passed == pytest.approx(len(judged & passed) / len(passed)) and row.passed < 1
+    assert row.found < 4
+
+
+def test_without_the_gate_news_before_the_last_run_is_told_apart(base, save):
+    assert measure(base, save("open", ["pull"])).found_last == 0
+    slow = {"first_run_candidates": 10, "max_judged_per_run": 1, "interval_minutes": 120}
+    assert 0 < measure(base, save("slow", ["pull"], **slow)).found_last < 4
+
+
+def test_a_near_copy_was_read_too(base, save):
+    """Without the gate there is no score to show it, and the judge was not asked."""
+    run = save("open", ["pull"])
+    judged = next(
+        r
+        for r in run.records
+        if r.type == "judged"
+        and r.monitor_id == ACME.monitor_id
+        and r.event_id in {x.event_id for x in blind.load(base.folder) or []}
+    )
+    story = {"story_id": "s", "copy_group": "c"}
+    keys = {"path": "pull", "at": judged.at, **story}
+    keys |= {"monitor_id": judged.monitor_id, "event_id": judged.event_id}
+
+    def passed(reason):
+        skipped = ledger.JudgeSkipped(**keys, reason=reason)
+        records = [skipped if r is judged else r for r in run.records]
+        return measure(base, rundir.Run(**{**vars(run), "records": records})).passed
+
+    assert passed("near_copy") == 1 > passed("over_cap")
+
+
+def test_a_sample_of_the_monitors_has_no_cost(base, save):
+    """D-029: the sample is a recall reference."""
+    with pytest.raises(ValueError, match="on a sample"):
+        measure(base, save("sample", ["pull"], ungated_sample=1))
 
 
 def test_labels_have_to_cover_the_monitors_that_are_priced(base, save, tmp_path):
